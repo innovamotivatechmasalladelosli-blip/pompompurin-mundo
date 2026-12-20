@@ -4,6 +4,24 @@ import { createSoundKit } from './audio.js';
 const canvas = document.querySelector('#world');
 const progress = document.querySelector('#progress');
 const status = document.querySelector('#status');
+const coinCount = document.querySelector('#coin-count');
+const toolName = document.querySelector('#tool-name');
+const inventoryOutputs = {
+  dirt: document.querySelector('#inventory-dirt'),
+  stone: document.querySelector('#inventory-stone'),
+  crystal: document.querySelector('#inventory-crystal')
+};
+const questOutputs = {
+  title: document.querySelector('#quest-title'),
+  description: document.querySelector('#quest-description'),
+  progress: document.querySelector('#quest-progress'),
+  reward: document.querySelector('#quest-reward')
+};
+const socialPanel = document.querySelector('#social-panel');
+const socialSpeaker = document.querySelector('#social-speaker');
+const socialText = document.querySelector('#social-text');
+const socialActions = document.querySelector('#social-actions');
+const interactionHint = document.querySelector('#interaction-hint');
 const error = document.querySelector('#error');
 const retry = document.querySelector('#retry');
 const digButton = document.querySelector('#dig-button');
@@ -76,6 +94,52 @@ function showStatus(message, temporary = true) {
 function setProgress(value) {
   const count = Math.max(0, Math.min(3, Number(value) || 0));
   progress.textContent = `${count} / 3`;
+}
+
+function renderEconomy(state = {}) {
+  if (coinCount) coinCount.textContent = String(Math.max(0, Math.floor(Number(state.coins) || 0)));
+  if (toolName) toolName.textContent = state.toolName || 'Manos';
+  Object.entries(inventoryOutputs).forEach(([key, output]) => {
+    if (output) output.textContent = String(Math.max(0, Math.floor(Number(state.inventory?.[key]) || 0)));
+  });
+  const quest = state.quest;
+  if (!quest) return;
+  if (questOutputs.title) questOutputs.title.textContent = quest.title || 'Encargo del pueblo';
+  if (questOutputs.description) questOutputs.description.textContent = quest.description || '';
+  if (questOutputs.progress) questOutputs.progress.textContent = quest.progress || '';
+  if (questOutputs.reward) questOutputs.reward.textContent = quest.reward
+    ? `${quest.complete ? 'Cobro' : 'Premio'} · ${quest.reward} monedas`
+    : 'Misiones completas';
+}
+
+function renderSocial(encounter = {}) {
+  if (!socialPanel || !socialSpeaker || !socialText || !socialActions) return;
+  socialSpeaker.textContent = encounter.speaker || 'Aldeano';
+  socialText.textContent = encounter.text || '';
+  socialActions.replaceChildren();
+  (encounter.actions || []).forEach(action => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.dataset.socialAction = action.id;
+    button.textContent = action.label;
+    button.disabled = Boolean(action.disabled);
+    if (action.primary) button.classList.add('is-primary');
+    socialActions.append(button);
+  });
+  socialPanel.hidden = false;
+}
+
+function updateInteractionPrompt(prompt = {}) {
+  if (prompt.label) {
+    const label = digButton?.querySelector('.action-label');
+    if (label) label.textContent = prompt.label;
+    if (digButton) digButton.setAttribute('aria-label', prompt.aria || prompt.label);
+  }
+  const isNearby = Boolean(prompt.label && !['Excavar', 'Bucear', 'Subir'].includes(prompt.label));
+  if (interactionHint) {
+    interactionHint.hidden = !isNearby;
+    interactionHint.textContent = isNearby ? `${coarsePointerQuery.matches ? 'Toca Escarbar' : 'Espacio / E'} · ${prompt.label}` : '';
+  }
 }
 
 function renderNeeds() {
@@ -384,6 +448,9 @@ function bootWorld() {
       onSound: name => soundKit.play(name),
       onWaterState: updateWaterControls,
       onEnvironment: updateEnvironment,
+      onEconomy: state => { renderEconomy(state); if (!applyingSnapshot) saveLocally(); },
+      onSocial: renderSocial,
+      onPrompt: updateInteractionPrompt,
       onReady: () => {
         status.textContent = 'Explora la aldea y busca tres llaves';
         status.classList.add('visible');
@@ -532,6 +599,21 @@ modal.addEventListener('click', event => {
   if (event.target === modal) closeAndRestart();
 });
 resetButton.addEventListener('click', closeAndRestart);
+socialPanel?.addEventListener('click', event => {
+  const button = event.target.closest('[data-social-action]');
+  if (!button || button.disabled) return;
+  const actionId = button.dataset.socialAction;
+  soundKit.unlock();
+  soundKit.play('ui');
+  if (actionId === 'close') {
+    socialPanel.hidden = true;
+    return;
+  }
+  world?.socialAction?.(actionId);
+});
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && socialPanel && !socialPanel.hidden) socialPanel.hidden = true;
+});
 retry.addEventListener('click', () => {
   soundKit.unlock();
   soundKit.play('ui');

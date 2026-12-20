@@ -46,6 +46,21 @@
       </div>
     </header>
 
+    <section id="economy-panel" class="hud economy-panel" aria-label="Bolsa y misión actual" aria-live="polite">
+      <div class="economy-heading"><span>Bolsa</span><strong><span id="coin-count">0</span> monedas</strong></div>
+      <p class="tool-line">Herramienta: <strong id="tool-name">Manos</strong></p>
+      <div class="inventory-grid" aria-label="Materiales reunidos">
+        <span>Tierra <b id="inventory-dirt">0</b></span>
+        <span>Piedra <b id="inventory-stone">0</b></span>
+        <span>Cristal <b id="inventory-crystal">0</b></span>
+      </div>
+      <div class="quest-divider"></div>
+      <span class="quest-kicker">Encargo del pueblo</span>
+      <strong id="quest-title" class="quest-title">Manos a la tierra</strong>
+      <p id="quest-description" class="quest-description">Reúne tierra y habla con Don Tacho para cobrar monedas.</p>
+      <div class="quest-meta"><span id="quest-progress">0 / 3</span><span id="quest-reward">Premio · 8 monedas</span></div>
+    </section>
+
     <aside class="hud needs-panel" aria-label="Estado y hora del mundo">
       <div class="environment-line">
         <span id="sky-icon" class="sky-icon" aria-hidden="true">☼</span>
@@ -83,6 +98,14 @@
     </section>
 
     <div id="status" class="status-pill" role="status" aria-live="polite">Preparando la aldea…</div>
+    <div id="interaction-hint" class="interaction-hint" role="status" aria-live="polite" hidden></div>
+    <section id="social-panel" class="social-panel" role="dialog" aria-modal="false" aria-labelledby="social-speaker" hidden>
+      <button class="social-close" type="button" data-social-action="close" aria-label="Cerrar diálogo">×</button>
+      <span class="quest-kicker">Encuentro en la aldea</span>
+      <h2 id="social-speaker"></h2>
+      <p id="social-text"></p>
+      <div id="social-actions" class="social-actions"></div>
+    </section>
     <div id="error" class="error-banner" role="alert" hidden>
       <strong>No pudimos abrir la aldea.</strong>
       <span>Recarga la página para intentarlo de nuevo.</span>
