@@ -7,6 +7,8 @@ const status = document.querySelector('#status');
 const error = document.querySelector('#error');
 const retry = document.querySelector('#retry');
 const digButton = document.querySelector('#dig-button');
+const runButton = document.querySelector('#run-button');
+const jumpButton = document.querySelector('#jump-button');
 const modal = document.querySelector('#win-modal');
 const closeWin = document.querySelector('#close-win');
 const resetButton = document.querySelector('#reset-button');
@@ -41,6 +43,7 @@ let statusTimer = null;
 let introTimer = null;
 let introFadeTimer = null;
 let joystickPointerId = null;
+let runButtonActive = false;
 const heldDirections = new Set();
 const releaseTimers = new Map();
 const pressTimes = new Map();
@@ -201,15 +204,44 @@ function downloadSnapshot() {
   showStatus('Descargaste una copia de tu partida.');
 }
 
+function refreshRunButton() {
+  const active = Boolean(world?.getState?.().running);
+  runButton?.setAttribute('aria-pressed', String(active));
+  runButton?.classList.toggle('is-active', active);
+  runButton?.setAttribute('aria-label', active ? 'Desactivar carrera' : 'Activar carrera');
+}
+
+function applyRunningIntent() {
+  world?.setRunning?.(runButtonActive);
+  refreshRunButton();
+}
+
+function toggleRun() {
+  if (!world) return;
+  soundKit.unlock();
+  soundKit.play('ui');
+  runButtonActive = !runButtonActive;
+  applyRunningIntent();
+}
+
+function jump() {
+  if (!world) return;
+  soundKit.unlock();
+  if (!world.jump() && world.getState().swimming) showStatus('Para saltar, primero sal del agua.');
+}
+
 function updateWaterControls(state = {}) {
   const label = digButton?.querySelector('.action-label');
-  if (!label) return;
   const swimming = Boolean(state.swimming);
   const diving = Boolean(state.diving);
-  label.textContent = swimming ? (diving ? 'Subir' : 'Bucear') : 'Escarbar';
-  digButton.setAttribute('aria-label', swimming
+  if (label) label.textContent = swimming ? (diving ? 'Subir' : 'Bucear') : 'Escarbar';
+  digButton?.setAttribute('aria-label', swimming
     ? (diving ? 'Volver a la superficie' : 'Sumergirse en el lago')
     : 'Escarbar para buscar una llave');
+  if (swimming) { runButtonActive = false; world?.setRunning?.(false); }
+  if (runButton) runButton.disabled = swimming;
+  if (jumpButton) jumpButton.disabled = swimming;
+  refreshRunButton();
 }
 
 function showIntroBriefly() {
@@ -253,6 +285,9 @@ function stopAllMovement() {
   }
   heldDirections.clear();
   movementButtons.forEach(button => button.classList.remove('is-held'));
+  runButtonActive = false;
+  world?.setRunning?.(false);
+  refreshRunButton();
   resetJoystick();
 }
 
@@ -357,7 +392,7 @@ function bootWorld() {
         showIntroBriefly();
       }
     });
-    if (!world || typeof world.move !== 'function' || typeof world.dig !== 'function' || typeof world.setMovementVector !== 'function' || typeof world.getState !== 'function' || typeof world.restoreState !== 'function') {
+    if (!world || typeof world.move !== 'function' || typeof world.dig !== 'function' || typeof world.jump !== 'function' || typeof world.setRunning !== 'function' || typeof world.setMovementVector !== 'function' || typeof world.getState !== 'function' || typeof world.restoreState !== 'function') {
       throw new Error('La interfaz del mundo no está disponible.');
     }
     window.pompompurin = world;
@@ -465,6 +500,8 @@ window.addEventListener('orientationchange', () => window.setTimeout(updateOrien
 coarsePointerQuery.addEventListener?.('change', updateOrientationLock);
 hoverNoneQuery.addEventListener?.('change', updateOrientationLock);
 digButton.addEventListener('click', dig);
+runButton?.addEventListener('click', toggleRun);
+jumpButton?.addEventListener('click', jump);
 exportSaveButton?.addEventListener('click', downloadSnapshot);
 importSaveButton?.addEventListener('click', () => importSaveFile?.click());
 importSaveFile?.addEventListener('change', importSelectedSave);
@@ -476,6 +513,7 @@ window.addEventListener('pagehide', saveLocally);
 
 function closeAndRestart() {
   closeVictory();
+  stopAllMovement();
   soundKit.play('reset');
   needs = { ...DEFAULT_NEEDS };
   renderNeeds();

@@ -64,8 +64,14 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
   const PLAYER_RADIUS = 0.52;
   const ROAD_WIDTH = 5.4;
   const DAY_CYCLE_SECONDS = 480;
+  const DIVE_DURATION_MS = 5200;
+  const JUMP_DURATION = 0.74;
+  const JUMP_HEIGHT = 1.22;
   let worldTimeSeconds = 48;
   let currentDaylight = 0.5;
+  let running = false;
+  let jumpElapsed = JUMP_DURATION;
+  let jumpHeight = 0;
   let nextEnvironmentNotice = 0;
   let weather = { type: 'clear', nextAt: 122, until: 0, x: 0, z: 0, seed: 0 };
   const keysFound = [false, false, false];
@@ -189,9 +195,9 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
   }
 
   function makePastureTexture() {
-    const size = 256;
+    const size = 1024;
     const c = document.createElement('canvas'); c.width = c.height = size;
-    const ctx = c.getContext('2d'); ctx.fillStyle = '#73866b'; ctx.fillRect(0, 0, size, size);
+    const ctx = c.getContext('2d'); ctx.fillStyle = '#89977b'; ctx.fillRect(0, 0, size, size);
     const hash = n => { const v = Math.sin(n) * 43758.5453; return v - Math.floor(v); };
     const wrappedPaint = (paint, x, y, rx, ry) => {
       const shiftsX = [0]; const shiftsY = [0];
@@ -201,30 +207,30 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
       if (y + ry > size) shiftsY.push(-size);
       shiftsX.forEach(ox => shiftsY.forEach(oy => paint(x + ox, y + oy)));
     };
-    const washes = ['#a6b68a', '#8da67e', '#b2ad83', '#718d79', '#c1b98d'];
-    for (let i = 0; i < 72; i += 1) {
+    const washes = ['#9cac87', '#a5b08d', '#899c85', '#b8b68e', '#8fa28b', '#c2bc98'];
+    for (let i = 0; i < 470; i += 1) {
       const x = hash(i * 17.71 + 1) * size; const y = hash(i * 31.37 + 2) * size;
-      const rx = 12 + hash(i * 7.13 + 5) * 23; const ry = 8 + hash(i * 11.7 + 3) * 16;
-      ctx.globalAlpha = 0.12 + hash(i * 2.89) * 0.12; ctx.fillStyle = washes[i % washes.length];
+      const rx = 24 + hash(i * 7.13 + 5) * 56; const ry = 16 + hash(i * 11.7 + 3) * 38;
+      ctx.globalAlpha = 0.055 + hash(i * 2.89) * 0.075; ctx.fillStyle = washes[i % washes.length];
       wrappedPaint((px, py) => { ctx.beginPath(); ctx.ellipse(px, py, rx, ry, hash(i * 3.2) * Math.PI, 0, Math.PI * 2); ctx.fill(); }, x, y, rx, ry);
     }
-    const bladeColors = ['#c1c08b', '#a4b487', '#8aa47b', '#d0c391', '#6e8b70'];
-    for (let i = 0; i < 420; i += 1) {
+    const bladeColors = ['#b8bd8c', '#9eae84', '#829c7b', '#c4c08f', '#718b73'];
+    for (let i = 0; i < 5200; i += 1) {
       const x = hash(i * 13.17 + 7) * size; const y = hash(i * 19.91 + 4) * size;
-      const height = 3 + hash(i * 5.31) * 7; const spread = 1 + hash(i * 7.77) * 2;
-      ctx.globalAlpha = 0.26 + hash(i * 9.13) * 0.28; ctx.strokeStyle = bladeColors[i % bladeColors.length]; ctx.lineWidth = 0.7 + hash(i * 4.1) * 0.7;
+      const height = 3 + hash(i * 5.31) * 10; const spread = 1 + hash(i * 7.77) * 2;
+      ctx.globalAlpha = 0.16 + hash(i * 9.13) * 0.19; ctx.strokeStyle = bladeColors[i % bladeColors.length]; ctx.lineWidth = 0.65 + hash(i * 4.1) * 0.65;
       wrappedPaint((px, py) => {
         ctx.beginPath(); ctx.moveTo(px - spread, py); ctx.quadraticCurveTo(px, py - height * 0.65, px + spread * 0.2, py - height); ctx.stroke();
       }, x, y, spread + 1, height + 1);
     }
-    ctx.globalAlpha = 0.3; ctx.fillStyle = '#f1d69b';
-    for (let i = 0; i < 44; i += 1) {
+    ctx.globalAlpha = 0.25; ctx.fillStyle = '#f1d69b';
+    for (let i = 0; i < 150; i += 1) {
       const x = hash(i * 23.1 + 9) * size; const y = hash(i * 41.3 + 6) * size;
-      wrappedPaint((px, py) => { ctx.beginPath(); ctx.arc(px, py, 1.2, 0, Math.PI * 2); ctx.fill(); }, x, y, 2, 2);
+      wrappedPaint((px, py) => { ctx.beginPath(); ctx.arc(px, py, 1 + (i % 2) * 0.4, 0, Math.PI * 2); ctx.fill(); }, x, y, 2, 2);
     }
     ctx.globalAlpha = 1;
     const texture = new THREE.CanvasTexture(c); texture.colorSpace = THREE.SRGBColorSpace;
-    texture.wrapS = texture.wrapT = THREE.RepeatWrapping; texture.repeat.set(1, 1); return texture;
+    texture.wrapS = texture.wrapT = THREE.RepeatWrapping; texture.repeat.set(1, 1); texture.anisotropy = 4; return texture;
   }
 
   function makeRockTexture() {
@@ -256,7 +262,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     }
     ctx.globalAlpha = 1;
     const texture = new THREE.CanvasTexture(c); texture.colorSpace = THREE.SRGBColorSpace;
-    texture.wrapS = texture.wrapT = THREE.RepeatWrapping; texture.repeat.set(2, 2); return texture;
+    texture.wrapS = texture.wrapT = THREE.RepeatWrapping; texture.repeat.set(1, 1); texture.anisotropy = 4; return texture;
   }
 
   function makeGrassGeometry() {
@@ -270,9 +276,9 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
   }
 
   const grassShader = new THREE.ShaderMaterial({
-    uniforms: { time: { value: 0 }, playerPosition: { value: new THREE.Vector3() }, playerMovement: { value: new THREE.Vector2() } },
+    uniforms: { time: { value: 0 }, daylight: { value: 0.5 }, playerPosition: { value: new THREE.Vector3() }, playerMovement: { value: new THREE.Vector2() } },
     vertexShader: `uniform float time; uniform vec3 playerPosition; uniform vec2 playerMovement; varying float vShade; void main() { vec4 world = instanceMatrix * vec4(position, 1.0); vec3 worldPos = (modelMatrix * world).xyz; float d = distance(worldPos.xz, playerPosition.xz); float breeze = sin(time * 1.7 + worldPos.x * 0.42 + worldPos.z * 0.31) * 0.075; float response = max(0.0, 1.0 - d / 2.5); float push = response * 0.55; world.x += (breeze + push * playerMovement.x) * position.y; world.z += (breeze * 0.45 + push * playerMovement.y) * position.y; vShade = 0.88 + 0.12 * sin(worldPos.x * 0.7 + worldPos.z * 0.35); gl_Position = projectionMatrix * modelViewMatrix * world; }`,
-    fragmentShader: `varying float vShade; void main() { gl_FragColor = vec4(vec3(0.27, 0.41, 0.24) * vShade, 1.0); }`, side: THREE.DoubleSide
+    fragmentShader: `uniform float daylight; varying float vShade; void main() { vec3 night = vec3(0.065, 0.105, 0.105); vec3 day = vec3(0.42, 0.55, 0.29); vec3 base = mix(night, day, 0.12 + 0.88 * daylight); gl_FragColor = vec4(base * vShade, 1.0); }`, side: THREE.DoubleSide
   });
 
   function addMesh(geometry, material, parent = world, shadow = true) {
@@ -283,8 +289,8 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     return mesh;
   }
 
-  function addCircleCollider(x, z, radius, active = true) {
-    const collider = { kind: 'circle', x, z, radius, active };
+  function addCircleCollider(x, z, radius, active = true, collisionRole = 'solid') {
+    const collider = { kind: 'circle', x, z, radius, active, collisionRole };
     colliders.push(collider);
     return collider;
   }
@@ -299,6 +305,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     for (const obstacle of colliders) {
       if (obstacle.active === false) continue;
       if (obstacle.kind === 'circle') {
+        if (obstacle.collisionRole === 'villager' && jumpHeight > 0.7) continue;
         const reach = obstacle.radius + PLAYER_RADIUS;
         if ((x - obstacle.x) ** 2 + (z - obstacle.z) ** 2 < reach * reach) return true;
         continue;
@@ -377,6 +384,19 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     grass.computeBoundingSphere();
   }
 
+  function makeGroundTileGeometry(tileX, tileZ) {
+    const geometry = new THREE.PlaneGeometry(24, 24);
+    const uv = geometry.getAttribute('uv');
+    const repeatsPerTile = 24 / 168;
+    for (let i = 0; i < uv.count; i += 1) {
+      const u = uv.getX(i); const v = uv.getY(i);
+      uv.setXY(i, (tileX + 72 + u * 24) / 168, (tileZ + 96 - v * 24) / 168);
+    }
+    uv.needsUpdate = true;
+    geometry.userData.repeatsPerTile = repeatsPerTile;
+    return geometry;
+  }
+
   function makeGround() {
     const grassGeometry = makeGrassGeometry();
     const distantGround = addMesh(new THREE.PlaneGeometry(4000, 4000), mat(0x77836b), world, false);
@@ -384,7 +404,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     distantGround.position.y = -0.18;
     for (let gx = -3; gx <= 3; gx += 1) {
       for (let gz = -3; gz <= 3; gz += 1) {
-        const tile = addMesh(new THREE.PlaneGeometry(24, 24), grassMat, world, false);
+        const tile = addMesh(makeGroundTileGeometry(gx * 24, gz * 24), grassMat, world, false);
         tile.rotation.x = -Math.PI / 2;
         tile.position.set(gx * 24, -0.08, gz * 24);
         const grassCount = 560;
@@ -542,17 +562,33 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
 
   function makeVillager(x, z, colors, route, phase = 0) {
     const person = new THREE.Group(); person.position.set(x, 0, z); world.add(person);
-    const body = addMesh(new THREE.SphereGeometry(0.38, 10, 8), mat(colors.body), person); body.scale.set(0.9, 1.14, 0.74); body.position.y = 0.62;
-    const head = addMesh(new THREE.SphereGeometry(0.31, 10, 8), mat(colors.skin), person); head.position.set(0, 1.25, 0.05);
-    const hair = addMesh(new THREE.SphereGeometry(0.3, 9, 6), mat(colors.hair), person); hair.scale.set(1.05, 0.52, 0.92); hair.position.set(0, 1.45, -0.01);
+    const body = addMesh(new THREE.SphereGeometry(0.38, 12, 9), mat(colors.body), person); body.scale.set(0.9, 1.14, 0.74); body.position.y = 0.62;
+    const collar = addMesh(new THREE.BoxGeometry(0.5, 0.14, 0.31), mat(colors.accent), person); collar.position.set(0, 0.91, 0.03);
+    const head = addMesh(new THREE.SphereGeometry(0.31, 12, 9), mat(colors.skin), person); head.position.set(0, 1.25, 0.05);
+    const hair = addMesh(new THREE.SphereGeometry(0.3, 10, 7), mat(colors.hair), person); hair.scale.set(1.05, 0.52, 0.92); hair.position.set(0, 1.45, -0.01);
+    [-1, 1].forEach(side => {
+      const ear = addMesh(new THREE.SphereGeometry(0.1, 7, 5), mat(colors.skin), person, false); ear.position.set(side * 0.27, 1.28, 0.04);
+      const cheek = addMesh(new THREE.SphereGeometry(0.045, 6, 4), mat(0xd79683), person, false); cheek.position.set(side * 0.17, 1.19, 0.286);
+    });
     const face = new THREE.MeshBasicMaterial({ color: 0x3d3b3c });
-    [-0.105, 0.105].forEach(eyeX => { const eye = addMesh(new THREE.SphereGeometry(0.035, 5, 4), face, person, false); eye.position.set(eyeX, 1.27, 0.32); });
-    const scarf = addMesh(new THREE.BoxGeometry(0.48, 0.12, 0.3), mat(colors.accent), person); scarf.position.set(0, 0.93, 0.04);
+    [-0.105, 0.105].forEach(eyeX => { const eye = addMesh(new THREE.SphereGeometry(0.035, 6, 5), face, person, false); eye.position.set(eyeX, 1.28, 0.34); });
+    const nose = addMesh(new THREE.SphereGeometry(0.036, 6, 5), mat(0x9d6956), person, false); nose.scale.set(1, 0.75, 0.55); nose.position.set(0, 1.205, 0.352);
+    const scarfTail = addMesh(new THREE.BoxGeometry(0.15, 0.32, 0.08), mat(colors.accent), person, false); scarfTail.position.set(0.17, 0.72, 0.3); scarfTail.rotation.z = -0.16;
+    const armGroups = []; const legGroups = [];
+    [-1, 1].forEach(side => {
+      const arm = new THREE.Group(); arm.position.set(side * 0.31, 0.82, 0); person.add(arm); armGroups.push({ arm, side });
+      const sleeve = addMesh(new THREE.CylinderGeometry(0.075, 0.09, 0.39, 7), mat(colors.body), arm, false); sleeve.position.y = -0.15; sleeve.rotation.z = side * -0.18;
+      const hand = addMesh(new THREE.SphereGeometry(0.085, 7, 5), mat(colors.skin), arm, false); hand.position.set(0, -0.36, 0.025);
+      const leg = new THREE.Group(); leg.position.set(side * 0.13, 0.34, 0); person.add(leg); legGroups.push({ leg, side });
+      const trouser = addMesh(new THREE.CylinderGeometry(0.09, 0.105, 0.31, 7), mat(colors.trousers || 0x586371), leg, false); trouser.position.y = -0.1;
+      const shoe = addMesh(new THREE.BoxGeometry(0.18, 0.11, 0.27), mat(0x493f3e), leg, false); shoe.position.set(0, -0.27, 0.06);
+    });
     const lengths = route.points.map((point, i) => {
       const next = route.points[(i + 1) % route.points.length];
       return Math.hypot(next[0] - point[0], next[1] - point[1]);
     });
-    villagers.push({ person, route: route.points, lengths, total: lengths.reduce((sum, length) => sum + length, 0), distance: phase, speed: 0.58 + (phase % 3) * 0.09, phase });
+    const collider = addCircleCollider(x, z, 0.43, true, 'villager');
+    villagers.push({ person, route: route.points, lengths, total: lengths.reduce((sum, length) => sum + length, 0), distance: phase, speed: 0.58 + (phase % 3) * 0.09, phase, collider, armGroups, legGroups });
   }
 
   function populateVillageLife() {
@@ -591,8 +627,12 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
       const t = distance / length;
       const dx = b[0] - a[0]; const dz = b[1] - a[1];
       villager.person.position.set(a[0] + dx * t, 0, a[1] + dz * t);
+      villager.collider.x = villager.person.position.x; villager.collider.z = villager.person.position.z;
       villager.person.rotation.y = Math.atan2(dx, dz);
-      villager.person.children[0].position.y = 0.62 + (reduceMotion ? 0 : Math.abs(Math.sin(villager.distance * 5 + villager.phase)) * 0.055);
+      const stride = reduceMotion ? 0 : Math.sin(villager.distance * 4.1 + villager.phase) * 0.42;
+      villager.person.children[0].position.y = 0.62 + Math.abs(stride) * 0.06;
+      villager.armGroups.forEach(({ arm, side }) => { arm.rotation.x = stride * side * 0.7; arm.rotation.z = side * -0.08; });
+      villager.legGroups.forEach(({ leg, side }) => { leg.rotation.x = -stride * side * 0.62; });
     });
   }
 
@@ -609,31 +649,96 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     }
   }
 
+  function makeTerrainCircleGeometry(centerX, centerZ, radiusX, radiusZ) {
+    const geometry = new THREE.CircleGeometry(1, 72);
+    const positions = geometry.getAttribute('position'); const uv = geometry.getAttribute('uv');
+    for (let i = 0; i < uv.count; i += 1) {
+      const worldX = centerX + positions.getX(i) * radiusX;
+      const worldZ = centerZ - positions.getY(i) * radiusZ;
+      uv.setXY(i, (worldX + 84) / 168, (worldZ + 84) / 168);
+    }
+    uv.needsUpdate = true;
+    return geometry;
+  }
+
   function makeLake({ x, z, rx, rz, name }) {
     const lakeGroup = new THREE.Group(); lakeGroup.position.set(x, 0, z); world.add(lakeGroup);
-    const shoreMap = pastureTexture.clone(); shoreMap.repeat.set(1.4, 1.4); shoreMap.needsUpdate = true;
-    const shoreMaterial = new THREE.MeshStandardMaterial({ color: 0xb7bd8e, map: shoreMap, roughness: 1, flatShading: true });
-    const shore = addMesh(new THREE.CircleGeometry(1, 72), shoreMaterial, lakeGroup, false);
+    const shoreMaterial = new THREE.MeshStandardMaterial({ color: 0xd2d1ac, map: pastureTexture, roughness: 1, flatShading: true });
+    const shore = addMesh(makeTerrainCircleGeometry(x, z, rx + 1.45, rz + 1.45), shoreMaterial, lakeGroup, false);
     shore.rotation.x = -Math.PI / 2; shore.scale.set(rx + 1.45, rz + 1.45, 1); shore.position.y = -0.024;
     const water = addMesh(new THREE.CircleGeometry(1, 72), waterMat, lakeGroup, false);
     water.rotation.x = -Math.PI / 2; water.scale.set(rx * 0.9, rz * 0.9, 1); water.position.y = 0.035;
     const ripples = [];
-    [1.7, 3.1, 4.4].forEach((radius, index) => {
+    [1.7, 3.1, 4.4, 6.2].forEach((radius, index) => {
       const ripple = addMesh(new THREE.TorusGeometry(radius, 0.035, 5, 48), new THREE.MeshBasicMaterial({ color: 0xd4ead0, transparent: true, opacity: 0.24, depthWrite: false }), lakeGroup, false);
       ripple.rotation.x = -Math.PI / 2; ripple.scale.set(1, 0.74, 1); ripple.position.y = 0.052 + index * 0.001;
       ripples.push({ ripple, phase: index * 1.8 + x * 0.05 });
     });
-    const lilyMaterial = mat(0x527d66);
-    for (let i = 0; i < 4; i += 1) {
+    const lilyMaterial = mat(0x527d66); const floating = [];
+    for (let i = 0; i < 6; i += 1) {
       const angle = i * 2.39996 + x * 0.08;
-      const px = Math.cos(angle) * rx * 0.48; const pz = Math.sin(angle) * rz * 0.48;
-      const pad = addMesh(new THREE.CircleGeometry(0.42, 10), lilyMaterial, lakeGroup, false);
+      const px = Math.cos(angle) * rx * (0.35 + (i % 3) * 0.09); const pz = Math.sin(angle) * rz * (0.34 + (i % 2) * 0.12);
+      const pad = addMesh(new THREE.CircleGeometry(0.42 + (i % 2) * 0.07, 10), lilyMaterial, lakeGroup, false);
       pad.rotation.x = -Math.PI / 2; pad.scale.set(1, 0.72, 1); pad.position.set(px, 0.061, pz);
       const bloom = addMesh(new THREE.SphereGeometry(0.095, 7, 5), flowerMats[i % flowerMats.length], lakeGroup, false);
       bloom.position.set(px + 0.08, 0.14, pz - 0.03);
+      floating.push({ pad, bloom, phase: i * 1.37 + x * 0.04, x: px, z: pz });
+    }
+    const shoreRockMats = [0x858a78, 0x9a927e, 0x74867f].map(color => mat(color));
+    for (let i = 0; i < 7; i += 1) {
+      const angle = i * 2.39996 + x * 0.19;
+      const px = Math.cos(angle) * (rx + 0.62); const pz = Math.sin(angle) * (rz + 0.62);
+      const stone = addMesh(new THREE.DodecahedronGeometry(0.43 + (i % 3) * 0.09, 0), shoreRockMats[i % shoreRockMats.length], lakeGroup, false);
+      stone.position.set(px, 0.17, pz); stone.scale.set(1.24, 0.66, 0.95); stone.rotation.y = angle;
+      addCircleCollider(x + px, z + pz, 0.43);
+    }
+    for (let i = 0; i < 8; i += 1) {
+      const angle = i * Math.PI * 2 / 8 + x * 0.13;
+      const px = Math.cos(angle) * (rx + 0.83); const pz = Math.sin(angle) * (rz + 0.83);
+      const reed = new THREE.Group(); reed.position.set(px, 0, pz); lakeGroup.add(reed);
+      for (let j = 0; j < 3; j += 1) {
+        const lean = (j - 1) * 0.19;
+        const stalk = addMesh(new THREE.CylinderGeometry(0.025, 0.038, 0.82 + j * 0.12, 5), mat(0x557c63), reed, false);
+        stalk.position.set(lean, 0.42 + j * 0.06, (j - 1) * 0.12); stalk.rotation.z = -lean * 0.6;
+        const cattail = addMesh(new THREE.SphereGeometry(0.055, 6, 5), mat(0x765a44), reed, false);
+        cattail.scale.set(0.7, 1.9, 0.7); cattail.position.set(lean * 1.3, 0.86 + j * 0.06, (j - 1) * 0.12);
+      }
+      addCircleCollider(x + px, z + pz, 0.3);
+    }
+    const underwater = new THREE.Group(); underwater.visible = false; lakeGroup.add(underwater);
+    const lakeBed = addMesh(new THREE.CircleGeometry(1, 64), mat(0x69978b), underwater, false);
+    lakeBed.rotation.x = -Math.PI / 2; lakeBed.scale.set(rx * 0.7, rz * 0.68, 1); lakeBed.position.y = -0.045;
+    const underwaterRockMats = [0x789c90, 0x9db9a7, 0x708f8a].map(color => mat(color));
+    for (let i = 0; i < 9; i += 1) {
+      const angle = i * 2.39996 + z * 0.07; const radius = 0.25 + (i % 4) * 0.13;
+      const rock = addMesh(new THREE.DodecahedronGeometry(radius, 0), underwaterRockMats[i % underwaterRockMats.length], underwater, false);
+      rock.position.set(Math.cos(angle) * rx * 0.58, -0.035 + (i % 3) * 0.012, Math.sin(angle) * rz * 0.54);
+      rock.scale.set(1.4, 0.64, 0.95);
+    }
+    const plantMats = [0x70b58e, 0x8acb9d, 0x55a9a4].map(color => mat(color));
+    for (let i = 0; i < 10; i += 1) {
+      const angle = i * 2.39996 + x * 0.11; const px = Math.cos(angle) * rx * 0.43; const pz = Math.sin(angle) * rz * 0.43;
+      const height = 0.16 + (i % 3) * 0.035;
+      const stalk = addMesh(new THREE.CylinderGeometry(0.035, 0.07, height, 6), plantMats[i % plantMats.length], underwater, false);
+      stalk.position.set(px, -0.065 + height * 0.5, pz);
+      for (let leafIndex = 0; leafIndex < 3; leafIndex += 1) {
+        const leaf = addMesh(new THREE.ConeGeometry(0.13, 0.24 + (leafIndex % 2) * 0.06, 5), plantMats[(i + leafIndex) % plantMats.length], underwater, false);
+        leaf.position.set(px + (leafIndex - 1) * 0.13, -0.035 + leafIndex * 0.015, pz + (leafIndex % 2 ? 0.1 : -0.08));
+        leaf.rotation.z = (leafIndex - 1) * 0.52; leaf.rotation.x = (leafIndex - 1) * 0.34;
+      }
+    }
+    const fishGroups = [];
+    const fishColors = [0xeab779, 0x93c9bd, 0xd18d87, 0xc8c88e];
+    for (let i = 0; i < 7; i += 1) {
+      const fish = new THREE.Group(); underwater.add(fish);
+      const body = addMesh(new THREE.SphereGeometry(0.18, 10, 7), mat(fishColors[i % fishColors.length]), fish, false); body.scale.set(1.55, 0.72, 0.72);
+      const tail = addMesh(new THREE.ConeGeometry(0.12, 0.26, 4), mat(fishColors[i % fishColors.length]), fish, false); tail.position.x = -0.34; tail.rotation.z = Math.PI / 2;
+      const eye = addMesh(new THREE.SphereGeometry(0.027, 5, 4), new THREE.MeshBasicMaterial({ color: 0x293b41 }), fish, false); eye.position.set(0.16, 0.04, 0.105);
+      fish.scale.setScalar(1.65);
+      fishGroups.push({ fish, phase: i * 1.28 + x * 0.06, radiusX: rx * (0.24 + (i % 3) * 0.12), radiusZ: rz * (0.22 + (i % 2) * 0.14), depth: -0.018 - (i % 3) * 0.018, speed: 0.7 + (i % 4) * 0.14 });
     }
     const label = makeLabel(name, '#f6efd9'); label.position.set(0, 2.1, -(rz + 1.8)); lakeGroup.add(label);
-    const lake = { x, z, rx: rx * 0.9, rz: rz * 0.9, name, group: lakeGroup, water, ripples, surfaceY: 0.035, bottomY: -2.35 };
+    const lake = { x, z, rx: rx * 0.9, rz: rz * 0.9, name, group: lakeGroup, water, ripples, floating, underwater, fishGroups, surfaceY: 0.035, bottomY: -2.35 };
     lakes.push(lake);
     for (let i = 0; i < 3; i += 1) {
       const bubbleMat = new THREE.MeshBasicMaterial({ color: 0xc2ece2, transparent: true, opacity: 0.72, depthWrite: false });
@@ -700,8 +805,8 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     currentDaylight = daylight;
     scene.background.copy(skyStops[segment]).lerp(skyStops[segment + 1], blend);
     scene.fog.color.copy(fogStops[segment]).lerp(fogStops[segment + 1], blend);
-    ambient.intensity = 0.55 + daylight * 0.88;
-    sun.intensity = 0.34 + daylight * 1.46;
+    ambient.intensity = 0.38 + daylight * 1.28;
+    sun.intensity = 0.12 + daylight * 1.92;
     sun.color.copy(new THREE.Color(0x9eafd6)).lerp(new THREE.Color(0xffd3a1), daylight * 0.62);
 
     if (weather.type !== 'clear' && worldTimeSeconds >= weather.until) {
@@ -780,6 +885,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
       const leftWater = Boolean(activeLake) && !nextLake;
       activeLake = nextLake;
       diving = false;
+      if (activeLake) { running = false; jumpHeight = 0; jumpElapsed = JUMP_DURATION; }
       if (activeLake) {
         onSound('splash');
         onStatus(`Llegaste a ${activeLake.name}. Ahora puedes nadar y bucear.`);
@@ -802,7 +908,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     if (!activeLake) return false;
     diving = !diving;
     if (diving) {
-      diveUntil = performance.now() + 2200;
+      diveUntil = performance.now() + DIVE_DURATION_MS;
       onSound('dive');
       onStatus('Te sumerges en el lago. Pulsa otra vez para subir.');
     } else {
@@ -813,17 +919,61 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     return true;
   }
 
-  function makeMountainRange(peaks) {
-    peaks.forEach(({ x, z, radius, height, tint = 0x87939a, snow = true, phase = 0 }) => {
-      const mountain = new THREE.Group(); mountain.position.set(x, 0, z); world.add(mountain);
-      const material = new THREE.MeshStandardMaterial({ color: tint, map: rockTexture, emissive: 0x26333b, emissiveIntensity: 0.35, roughness: 1, flatShading: true });
-      const peak = addMesh(new THREE.ConeGeometry(radius, height, 7, 2), material, mountain, false);
-      peak.position.y = height * 0.5 - 0.05; peak.rotation.y = phase; addTreeOutline(peak);
-      if (snow && height > 24) {
-        const cap = addMesh(new THREE.ConeGeometry(radius * 0.34, height * 0.24, 7, 1), mat(0xc5c8b8), mountain, false);
-        cap.position.y = height * 0.83; cap.rotation.y = phase + 0.18;
+  function makeMountainPine(x, z, scale = 1, phase = 0) {
+    const tree = new THREE.Group(); tree.position.set(x, 0, z); tree.scale.setScalar(scale); world.add(tree);
+    addCircleCollider(x, z, 0.76 * scale);
+    const trunk = addMesh(new THREE.CylinderGeometry(0.15, 0.23, 1.2, 7), mat(0x62574e), tree, false);
+    trunk.position.y = 0.6; addTreeOutline(trunk);
+    const tiers = [
+      { radius: 0.92, height: 1.45, y: 1.05, color: 0x476b62 },
+      { radius: 0.72, height: 1.3, y: 1.73, color: 0x5d8070 },
+      { radius: 0.52, height: 1.16, y: 2.31, color: 0x74907b }
+    ];
+    tiers.forEach((tier, i) => {
+      const foliage = addMesh(new THREE.ConeGeometry(tier.radius, tier.height, 7, 1), mat(tier.color), tree, false);
+      foliage.position.y = tier.y; foliage.rotation.y = phase + i * 0.31; addTreeOutline(foliage);
+      if (i === 2 && Math.sin(phase) > -0.25) {
+        const snow = addMesh(new THREE.ConeGeometry(tier.radius * 0.28, tier.height * 0.25, 7, 1), mat(0xd5d6c7), tree, false);
+        snow.position.set(0, tier.y + tier.height * 0.34, 0.08); snow.rotation.y = phase + 0.18;
       }
-      addCircleCollider(x, z, radius * 0.72);
+    });
+    trees.push({ tree, phase: phase + x * 0.02, baseX: 0, baseZ: 0 });
+  }
+
+  function makeMountainRange(peaks) {
+    peaks.forEach(({ x, z, radius, height, tint = 0x87939a, snow = true, phase = 0 }, mountainIndex) => {
+      const mountain = new THREE.Group(); mountain.position.set(x, 0, z); world.add(mountain);
+      const peakShapes = [
+        { dx: 0, dz: 0, radius, height },
+        { dx: -radius * 0.48, dz: radius * 0.16, radius: radius * 0.56, height: height * 0.66 },
+        { dx: radius * 0.43, dz: -radius * 0.13, radius: radius * 0.43, height: height * 0.53 }
+      ];
+      peakShapes.forEach((shape, index) => {
+        const shade = index === 0 ? 1 : index === 1 ? 0.9 : 1.12;
+        const rockColor = new THREE.Color(tint).multiplyScalar(shade);
+        const material = new THREE.MeshStandardMaterial({ color: rockColor, map: rockTexture, emissive: 0x26333b, emissiveIntensity: 0.25, roughness: 1, flatShading: true });
+        const peak = addMesh(new THREE.ConeGeometry(shape.radius, shape.height, 8 + index, 3), material, mountain, false);
+        peak.position.set(shape.dx, shape.height * 0.5 - 0.05, shape.dz); peak.rotation.y = phase + index * 0.37; addTreeOutline(peak);
+        addCircleCollider(x + shape.dx, z + shape.dz, shape.radius * 0.87);
+        if (snow && shape.height > 22) {
+          const cap = addMesh(new THREE.ConeGeometry(shape.radius * 0.34, shape.height * 0.22, 7, 1), mat(0xcbd0c3), mountain, false);
+          cap.position.set(shape.dx, shape.height * 0.84, shape.dz); cap.rotation.y = phase + index * 0.37 + 0.18;
+        }
+      });
+      const boulderMaterials = [0x6b777b, 0x929894, 0x7b8581, 0x66747b].map(color => mat(color));
+      for (let i = 0; i < 4; i += 1) {
+        const angle = phase + i * Math.PI * 0.5 + 0.22;
+        const distance = radius * (0.62 + (i % 2) * 0.13);
+        const px = Math.cos(angle) * distance; const pz = Math.sin(angle) * distance;
+        const boulderRadius = 0.18 + (i % 3) * 0.035;
+        const boulder = addMesh(new THREE.DodecahedronGeometry(boulderRadius, 0), boulderMaterials[i], mountain, false);
+        boulder.position.set(px, 0.44 + (i % 2) * 0.2, pz); boulder.scale.set(1.65, 1.05, 1.18); boulder.rotation.y = angle;
+        addCircleCollider(x + px, z + pz, boulderRadius * 1.3);
+      }
+      [phase + 0.82, phase + 3.85].forEach((angle, treeIndex) => {
+        const distance = radius * (1.12 + treeIndex * 0.08);
+        makeMountainPine(x + Math.cos(angle) * distance, z + Math.sin(angle) * distance, 0.84 + (mountainIndex % 3) * 0.06, angle);
+      });
     });
   }
 
@@ -975,6 +1125,19 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     );
   }
 
+  function setRunning(active) {
+    running = Boolean(active) && !won && !activeLake;
+    return running;
+  }
+
+  function jump() {
+    if (won || activeLake || jumpElapsed < JUMP_DURATION) return false;
+    jumpElapsed = 0;
+    jumpHeight = 0.001;
+    onSound('jump');
+    return true;
+  }
+
   function move(direction, active) {
     const aliases = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', w: 'up', s: 'down', a: 'left', d: 'right' };
     const normalized = typeof direction === 'string' ? direction.toLowerCase() : direction;
@@ -1054,6 +1217,10 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
       won,
       chestOpened,
       worldTimeSeconds,
+      running,
+      jumping: jumpHeight > 0.08,
+      jumpHeight,
+      swimming: Boolean(activeLake),
       diving,
       weather: { ...weather }
     };
@@ -1095,7 +1262,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     if (weather.type !== 'clear' && weather.until <= worldTimeSeconds) weather = { type: 'clear', nextAt: worldTimeSeconds + 68, until: 0, x: 0, z: 0, seed: weather.seed + 1 };
     activeLake = null; diving = false; diveUntil = 0; swimBlend = 0; diveBlend = 0;
     updateWaterMode(performance.now());
-    if (Boolean(state.diving) && activeLake) { diving = true; diveUntil = performance.now() + 2200; }
+    if (Boolean(state.diving) && activeLake) { diving = true; diveUntil = performance.now() + DIVE_DURATION_MS; }
     onProgress(flags.filter(Boolean).length);
     notifyWaterState();
     nextEnvironmentNotice = 0;
@@ -1122,14 +1289,17 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
   function releaseMovement() {
     Object.keys(held).forEach(k => { held[k] = false; });
     analogMove.set(0, 0);
+    running = false; jumpHeight = 0; jumpElapsed = JUMP_DURATION;
   }
 
   function onKey(event, active) {
     const key = (event.key || '').toLowerCase();
     const code = event.code || '';
+    if (key === 'shift') { setRunning(active); return; }
     const map = { w: 'up', arrowup: 'up', s: 'down', arrowdown: 'down', a: 'left', arrowleft: 'left', d: 'right', arrowright: 'right' };
     const direction = map[key] || map[code.toLowerCase()];
     if (direction) { event.preventDefault(); move(direction, active); }
+    if (active && !event.repeat && (key === 'j' || code === 'KeyJ')) { event.preventDefault(); jump(); }
     if (active && (key === ' ' || key === 'e' || code === 'Space')) { event.preventDefault(); dig(); }
   }
   window.addEventListener('keydown', e => onKey(e, true), { passive: false });
@@ -1196,8 +1366,14 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     const movementStrength = Math.min(1, movement.length());
     const moving = movementStrength > 0.05;
     const direction = moving ? movement.clone().normalize() : movement;
+    if (jumpElapsed < JUMP_DURATION) {
+      jumpElapsed = Math.min(JUMP_DURATION, jumpElapsed + dt);
+      const jumpProgress = jumpElapsed / JUMP_DURATION;
+      jumpHeight = Math.sin(Math.PI * jumpProgress) * JUMP_HEIGHT;
+      if (jumpProgress >= 1) jumpHeight = 0;
+    }
     if (moving && !won) {
-      const speed = activeLake ? (diving ? 1.65 : 2.45) : 3.7;
+      const speed = activeLake ? (diving ? 1.65 : 2.45) : running ? 6.15 : 3.7;
       movePlayerBy(direction.x * speed * dt * movementStrength, direction.z * speed * dt * movementStrength);
       player.rotation.y = Math.atan2(direction.x, direction.z);
       walkBlend = Math.min(1, walkBlend + dt * 7);
@@ -1209,7 +1385,8 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
       if (stepClock >= 0.52) { stepClock -= 0.52; spawnWaterRipple(direction); onSound('water-step'); }
     } else if (moving && !won && !activeLake) {
       stepClock += dt;
-      if (stepClock >= 0.4) { stepClock -= 0.4; onSound('step'); }
+      const interval = running ? 0.29 : 0.4;
+      if (stepClock >= interval) { stepClock -= interval; onSound(running ? 'run-step' : 'step'); }
     } else stepClock = 0;
     // Recicla bloques exactos y rehace su patrón para que las huellas no se repitan ni invadan los caminos.
     for (const groundTile of movingTiles) {
@@ -1222,6 +1399,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
       if (recycled) populateGrass(groundTile);
     }
     grassShader.uniforms.time.value = reduceMotion ? 0 : now * 0.001;
+    grassShader.uniforms.daylight.value = currentDaylight;
     grassShader.uniforms.playerPosition.value.copy(player.position);
     grassShader.uniforms.playerMovement.value.set(direction.x * walkBlend, direction.z * walkBlend);
     if (mixer) mixer.update(dt);
@@ -1231,9 +1409,9 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     diveBlend = reduceMotion ? diveTarget : THREE.MathUtils.damp(diveBlend, diveTarget, 8, dt);
     if (playerVisual) {
       const motion = reduceMotion ? 0 : 1;
-      const stride = walkBlend * Math.sin(now * 0.018) * motion;
+      const stride = walkBlend * Math.sin(now * (running ? 0.027 : 0.018)) * motion;
       const swimBob = activeLake ? Math.sin(now * 0.0032) * 0.05 * motion : 0;
-      playerVisual.position.y = visualBaseY + Math.sin(now * 0.0025) * 0.025 * motion + Math.abs(stride) * 0.2 + swimBob - 0.4 * swimBlend - 2.05 * diveBlend;
+      playerVisual.position.y = visualBaseY + jumpHeight + Math.sin(now * 0.0025) * 0.025 * motion + Math.abs(stride) * 0.2 + swimBob - 0.4 * swimBlend - 2.05 * diveBlend;
       playerVisual.rotation.z = -direction.x * walkBlend * 0.15 * motion + Math.sin(now * 0.0018) * 0.012 * motion;
       playerVisual.rotation.x = (direction.z * walkBlend * 0.1 + swimBlend * walkBlend * 0.12) * motion;
       playerVisual.scale.set(visualBaseScale.x * (1 + Math.abs(stride) * 0.025), visualBaseScale.y * (1 - Math.abs(stride) * 0.035), visualBaseScale.z * (1 + Math.abs(stride) * 0.025));
@@ -1271,6 +1449,20 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
       ripple.scale.set(pulse, 0.74 * pulse, 1);
       ripple.material.opacity = reduceMotion ? 0.18 : 0.13 + 0.1 * pulse;
     }));
+    lakes.forEach(lake => {
+      const exploring = diving && activeLake === lake;
+      lake.underwater.visible = exploring;
+      lake.floating.forEach(({ pad, bloom, phase, x, z }) => {
+        const bob = reduceMotion ? 0 : Math.sin(now * 0.0012 + phase) * 0.018;
+        pad.position.y = 0.061 + bob; bloom.position.set(x + 0.08, 0.14 + bob, z - 0.03);
+        pad.rotation.z = reduceMotion ? 0 : Math.sin(now * 0.0008 + phase) * 0.045;
+      });
+      if (exploring) lake.fishGroups.forEach(({ fish, phase, radiusX, radiusZ, depth, speed }) => {
+        const angle = phase + (reduceMotion ? 0 : now * 0.00028 * speed);
+        fish.position.set(Math.cos(angle) * radiusX, depth + (reduceMotion ? 0 : Math.sin(now * 0.001 + phase) * 0.09), Math.sin(angle) * radiusZ);
+        fish.rotation.y = -angle + Math.PI * 0.5;
+      });
+    });
     footRipples.forEach(ripple => {
       if (!ripple.mesh.visible) return;
       ripple.life += dt;
@@ -1307,6 +1499,8 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     // Cámara isométrica que acompaña suavemente, sin marear en móvil.
     const focusX = player.position.x + direction.x * 0.95;
     const focusZ = player.position.z + direction.z * 0.95;
+    const divingView = Boolean(activeLake && diving);
+    waterMat.opacity = divingView ? 0.42 : 0.86;
     const desired = new THREE.Vector3(focusX + 10, cameraHeight, focusZ + 11);
     camera.position.lerp(desired, 1 - Math.pow(0.001, dt));
     camera.lookAt(focusX, 0, focusZ);
@@ -1316,7 +1510,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
   animate();
 
   return {
-    move, dig, reset, setMovementVector, getState, restoreState,
+    move, dig, jump, setRunning, reset, setMovementVector, getState, restoreState,
     getEnvironment: () => ({ worldTimeSeconds, weather: { ...weather } })
   };
 }

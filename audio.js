@@ -129,6 +129,16 @@ export function createSoundKit({ onChange = () => {} } = {}) {
         playNoise(0.075, 0.035, stepFlip ? 230 : 330, 0, 'lowpass');
         playTone(stepFlip ? 105 : 118, 0.06, 0.024, 'sine');
         break;
+      case 'run-step':
+        stepFlip = !stepFlip;
+        playNoise(0.065, 0.029, stepFlip ? 250 : 360, 0, 'lowpass');
+        playTone(stepFlip ? 118 : 132, 0.052, 0.019, 'sine');
+        break;
+      case 'jump':
+        playNoise(0.18, 0.035, 1050, 0, 'highpass');
+        playTone(392, 0.17, 0.045, 'triangle', 0, 220);
+        playTone(783.99, 0.15, 0.022, 'sine', 0.055, -200);
+        break;
       case 'water-step':
         playNoise(0.16, 0.065, 1180, 0, 'bandpass');
         playTone(265, 0.13, 0.028, 'sine', 0, -90);

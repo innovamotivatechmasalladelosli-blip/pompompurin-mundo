@@ -69,13 +69,15 @@
     <section id="guide-card" class="hud guide-card" aria-label="Instrucciones">
       <p class="guide-title">Explora la aldea</p>
       <p class="desktop-guide">Encuentra las tres llaves ocultas y abre el cofre.</p>
-      <p class="mobile-guide">Arrastra el control para moverte; en los lagos podrás nadar y bucear.</p>
+      <p class="mobile-guide">Activa Correr para avanzar más rápido; en los lagos podrás nadar y explorar el fondo.</p>
       <div class="legend desktop-legend" aria-label="Controles de teclado">
         <span><b class="keycap">WASD</b> o flechas · mover</span>
+        <span><b class="keycap">Mayús</b> correr · <b class="keycap">J</b> saltar</span>
         <span><b class="keycap">Espacio</b> o <b class="keycap">E</b> · escarbar / bucear</span>
       </div>
       <div class="legend mobile-legend" aria-label="Controles táctiles">
         <span>Arrastra el stick · mover</span>
+        <span><b class="keycap">Correr</b> · acelerar · <b class="keycap">Saltar</b> · brincar</span>
         <span><b class="keycap">Escarbar</b> · buscar / bucear</span>
       </div>
     </section>
@@ -98,9 +100,17 @@
         <button class="control-button down" data-direction="down" type="button" aria-label="Mover abajo">↓</button>
         <button class="control-button right" data-direction="right" type="button" aria-label="Mover a la derecha">→</button>
       </div>
-      <button id="dig-button" class="dig-button" type="button" aria-label="Escarbar para buscar una llave">
-        <span class="paw" aria-hidden="true">✣</span><span class="action-label">Escarbar</span>
-      </button>
+      <div class="touch-actions" role="group" aria-label="Acciones">
+        <button id="run-button" class="action-button run-button" type="button" aria-label="Activar carrera" aria-pressed="false" title="Correr más rápido">
+          <span class="action-symbol" aria-hidden="true">»</span><span>Correr</span>
+        </button>
+        <button id="jump-button" class="action-button jump-button" type="button" aria-label="Saltar" title="Dar un salto">
+          <span class="action-symbol" aria-hidden="true">↑</span><span>Saltar</span>
+        </button>
+        <button id="dig-button" class="dig-button" type="button" aria-label="Escarbar para buscar una llave">
+          <span class="paw" aria-hidden="true">✣</span><span class="action-label">Escarbar</span>
+        </button>
+      </div>
     </div>
 
     <section id="orientation-lock" class="orientation-lock" hidden aria-labelledby="orientation-title" aria-describedby="orientation-copy">
