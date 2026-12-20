@@ -12,7 +12,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x18233c);
-  scene.fog = new THREE.Fog(0x18233c, 34, 88);
+  scene.fog = new THREE.Fog(0x18233c, 56, 124);
 
   const camera = new THREE.OrthographicCamera(-8, 8, 6, -6, 0.1, 180);
   camera.position.set(10, 12, 12);
@@ -33,12 +33,12 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
   sun.position.set(-12, 20, 10);
   sun.castShadow = true;
   sun.shadow.mapSize.set(1024, 1024);
-  sun.shadow.camera.left = -28;
-  sun.shadow.camera.right = 28;
-  sun.shadow.camera.top = 28;
-  sun.shadow.camera.bottom = -28;
+  sun.shadow.camera.left = -46;
+  sun.shadow.camera.right = 46;
+  sun.shadow.camera.top = 46;
+  sun.shadow.camera.bottom = -46;
   sun.shadow.camera.near = 1;
-  sun.shadow.camera.far = 70;
+  sun.shadow.camera.far = 110;
   scene.add(sun);
 
   const world = new THREE.Group();
@@ -55,6 +55,8 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
   let visualBaseY = 0;
   const held = { up: false, down: false, left: false, right: false };
   const analogMove = new THREE.Vector2();
+  const colliders = [];
+  const PLAYER_RADIUS = 0.52;
   const keysFound = [false, false, false];
   const keySpots = [
     new THREE.Vector3(-4.5, 0, -2.8),
@@ -116,21 +118,23 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
 
   function makeCobbleTexture() {
     const c = document.createElement('canvas'); c.width = c.height = 256;
-    const ctx = c.getContext('2d'); ctx.fillStyle = '#6b6a73'; ctx.fillRect(0, 0, 256, 256);
-    const stones = ['#8a7b79', '#737f80', '#8c8b85', '#77717d', '#947f70', '#6d8083'];
+    const ctx = c.getContext('2d'); ctx.fillStyle = '#92918f'; ctx.fillRect(0, 0, 256, 256);
+    const stones = ['#aaa198', '#969d9c', '#b0afa6', '#a09aa3', '#b19d8c', '#91a0a0'];
     for (let row = 0; row < 9; row += 1) {
       for (let col = 0; col < 8; col += 1) {
         const x = col * 34 + (row % 2) * 17 + 2;
         const y = row * 28 + 2;
         const w = 29 + ((row + col) % 3) * 2;
         const h = 21 + ((row * 3 + col) % 3) * 2;
-        ctx.globalAlpha = 0.72 + ((row + col) % 4) * 0.06;
+        ctx.globalAlpha = 0.78 + ((row + col) % 3) * 0.045;
         ctx.fillStyle = stones[(row * 7 + col * 3) % stones.length];
         ctx.beginPath(); ctx.roundRect(x, y, w, h, 5 + (col % 3)); ctx.fill();
-        ctx.globalAlpha = 0.24; ctx.strokeStyle = '#ddd0b4'; ctx.lineWidth = 1.2;
-        ctx.beginPath(); ctx.moveTo(x + 4, y + 3); ctx.lineTo(x + w - 7, y + 3); ctx.stroke();
-        ctx.globalAlpha = 0.15; ctx.strokeStyle = '#262f45';
-        ctx.beginPath(); ctx.moveTo(x + 2, y + h - 3); ctx.lineTo(x + w - 4, y + h - 3); ctx.stroke();
+        ctx.globalAlpha = 0.13; ctx.fillStyle = '#eee2ce';
+        ctx.beginPath(); ctx.ellipse(x + w * 0.38, y + h * 0.38, w * 0.24, h * 0.2, -0.28, 0, Math.PI * 2); ctx.fill();
+        ctx.globalAlpha = 0.11; ctx.strokeStyle = '#f0e4d1'; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(x + 5, y + 4); ctx.lineTo(x + w - 9, y + 4); ctx.stroke();
+        ctx.globalAlpha = 0.08; ctx.strokeStyle = '#5e6a70';
+        ctx.beginPath(); ctx.moveTo(x + 3, y + h - 3); ctx.lineTo(x + w - 5, y + h - 3); ctx.stroke();
       }
     }
     ctx.globalAlpha = 1;
@@ -162,6 +166,63 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     return mesh;
   }
 
+  function addCircleCollider(x, z, radius, active = true) {
+    const collider = { kind: 'circle', x, z, radius, active };
+    colliders.push(collider);
+    return collider;
+  }
+
+  function addHouseCollider(x, z, halfX, halfZ, rotation) {
+    const collider = { kind: 'box', x, z, halfX, halfZ, rotation, active: true };
+    colliders.push(collider);
+    return collider;
+  }
+
+  function isPositionBlocked(x, z) {
+    for (const obstacle of colliders) {
+      if (obstacle.active === false) continue;
+      if (obstacle.kind === 'circle') {
+        const reach = obstacle.radius + PLAYER_RADIUS;
+        if ((x - obstacle.x) ** 2 + (z - obstacle.z) ** 2 < reach * reach) return true;
+        continue;
+      }
+      const dx = x - obstacle.x;
+      const dz = z - obstacle.z;
+      const cos = Math.cos(obstacle.rotation);
+      const sin = Math.sin(obstacle.rotation);
+      const localX = dx * cos - dz * sin;
+      const localZ = dx * sin + dz * cos;
+      const nearestX = Math.max(-obstacle.halfX, Math.min(obstacle.halfX, localX));
+      const nearestZ = Math.max(-obstacle.halfZ, Math.min(obstacle.halfZ, localZ));
+      if ((localX - nearestX) ** 2 + (localZ - nearestZ) ** 2 < PLAYER_RADIUS ** 2) return true;
+    }
+    return false;
+  }
+
+  function movePlayerBy(dx, dz) {
+    const distance = Math.hypot(dx, dz);
+    if (distance < 1e-8) return;
+    const steps = Math.max(1, Math.ceil(distance / 0.22));
+    const stepX = dx / steps;
+    const stepZ = dz / steps;
+    let x = player.position.x;
+    let z = player.position.z;
+    for (let i = 0; i < steps; i += 1) {
+      if (!isPositionBlocked(x + stepX, z)) x += stepX;
+      if (!isPositionBlocked(x, z + stepZ)) z += stepZ;
+    }
+    player.position.x = x;
+    player.position.z = z;
+  }
+
+  function makeCobbleMaterial(width, depth) {
+    const map = cobbleTexture.clone();
+    map.repeat.set(width / 4.4, depth / 4.4);
+    map.anisotropy = Math.min(renderer.capabilities.getMaxAnisotropy(), 4);
+    map.needsUpdate = true;
+    return new THREE.MeshStandardMaterial({ color: 0xffffff, map, roughness: 1, flatShading: true });
+  }
+
   function makeGround() {
     for (let gx = -2; gx <= 2; gx += 1) {
       for (let gz = -2; gz <= 2; gz += 1) {
@@ -180,8 +241,11 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
           const hash = n => { const v = Math.sin(n) * 43758.5453; return v - Math.floor(v); };
           dummy.position.set((hash(i * 12.9898 + 2) - 0.5) * 23.8, 0, (hash(i * 78.233 + 8) - 0.5) * 23.8);
           const px = gx * 24 + dummy.position.x, pz = gz * 24 + dummy.position.z;
-          const inPlaza = Math.hypot(px, pz + 1) < 11.6;
-          const onPath = Math.abs(px) < 2.35 && pz > 2.5 && pz < 18;
+          const inPlaza = Math.hypot(px, pz + 1) < 14.1;
+          const onSouthRoad = Math.abs(px) < 2.45 && pz > 11.2 && pz < 40.3;
+          const onNorthRoad = Math.abs(px) < 2.45 && pz > -30.3 && pz < -13.2;
+          const onSideRoad = Math.abs(pz + 1) < 2.45 && Math.abs(px) > 12.1 && Math.abs(px) < 27.2;
+          const onPath = onSouthRoad || onNorthRoad || onSideRoad;
           dummy.rotation.y = angle; const size = inPlaza || onPath ? 0 : 0.42 + (i % 7) * 0.055;
           dummy.scale.set(size, size, size); dummy.updateMatrix(); grass.setMatrixAt(i, dummy.matrix);
         }
@@ -209,19 +273,28 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
   }
 
   function makeVillageFloor() {
-    const cobbleMat = new THREE.MeshStandardMaterial({ color: 0x9a9692, map: cobbleTexture, roughness: 1, flatShading: true });
-    const plaza = addMesh(new THREE.CircleGeometry(10.7, 64), cobbleMat, world, false);
+    const plazaRadius = 12.8;
+    const plaza = addMesh(new THREE.CircleGeometry(plazaRadius, 64), makeCobbleMaterial(plazaRadius * 2, plazaRadius * 2), world, false);
     plaza.rotation.x = -Math.PI / 2; plaza.position.set(0, -0.032, -1);
-    const rim = addMesh(new THREE.TorusGeometry(10.55, 0.11, 5, 64), mat(0x5b6470), world, false);
+    const rim = addMesh(new THREE.TorusGeometry(12.65, 0.11, 5, 64), mat(0x5b6470), world, false);
     rim.rotation.x = Math.PI / 2; rim.position.set(0, 0.005, -1);
-    const innerRim = addMesh(new THREE.TorusGeometry(8.1, 0.055, 5, 56), mat(0xb99a6d), world, false);
+    const innerRim = addMesh(new THREE.TorusGeometry(9.6, 0.055, 5, 56), mat(0xb99a6d), world, false);
     innerRim.rotation.x = Math.PI / 2; innerRim.position.set(0, 0.008, -1);
-    const path = addMesh(new THREE.PlaneGeometry(4.2, 18), cobbleMat, world, false);
-    path.rotation.x = -Math.PI / 2; path.position.set(0, -0.015, 12.2);
+    const makeRoad = (x, z, width, depth) => {
+      const road = addMesh(new THREE.PlaneGeometry(width, depth), makeCobbleMaterial(width, depth), world, false);
+      road.rotation.x = -Math.PI / 2;
+      road.position.set(x, -0.015, z);
+    };
+    // Los caminos comienzan en el borde de la plaza: no hay pavimentos texturizados superpuestos.
+    makeRoad(0, 25.7, 4.2, 28.2);
+    makeRoad(0, -21.7, 4.2, 16.2);
+    makeRoad(19.7, -1, 14.2, 4.2);
+    makeRoad(-19.7, -1, 14.2, 4.2);
   }
 
   function makeFountain(x, z) {
     const fountain = new THREE.Group(); fountain.position.set(x, 0, z); world.add(fountain);
+    addCircleCollider(x, z, 2.55);
     const stone = mat(0x87969a);
     const base = addMesh(new THREE.CylinderGeometry(2.32, 2.5, 0.35, 32), stone, fountain); base.position.y = 0.19;
     const basin = addMesh(new THREE.CylinderGeometry(2.04, 2.16, 0.42, 32, 1, true), mat(0x70858a), fountain); basin.position.y = 0.49;
@@ -243,6 +316,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
 
   function makeLamp(x, z, phase = 0) {
     const lamp = new THREE.Group(); lamp.position.set(x, 0, z); world.add(lamp);
+    addCircleCollider(x, z, 0.32);
     const iron = mat(0x343d52);
     const post = addMesh(new THREE.CylinderGeometry(0.055, 0.09, 2.22, 7), iron, lamp); post.position.y = 1.11;
     const base = addMesh(new THREE.CylinderGeometry(0.22, 0.28, 0.18, 8), mat(0x56606c), lamp); base.position.y = 0.09;
@@ -259,8 +333,10 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
 
   function makeHouse(x, z, wallColor, roofColor, rotation = 0, scale = 1) {
     const house = new THREE.Group(); house.position.set(x, 0, z); house.rotation.y = rotation; house.scale.setScalar(scale); world.add(house);
+    addHouseCollider(x, z, 1.92 * scale, 1.58 * scale, rotation);
     const wallMat = new THREE.MeshStandardMaterial({ color: wallColor, map: foliageTexture, roughness: 1, flatShading: true });
-    const roofMat = new THREE.MeshStandardMaterial({ color: roofColor, map: watercolorTexture, roughness: 1, flatShading: true });
+    const roofTexture = watercolorTexture.clone(); roofTexture.repeat.set(1.15, 1.15); roofTexture.needsUpdate = true;
+    const roofMat = new THREE.MeshStandardMaterial({ color: roofColor, map: roofTexture, roughness: 1, flatShading: true });
     const step = addMesh(new THREE.BoxGeometry(3.72, 0.24, 2.96), mat(0x655f62), house); step.position.y = 0.12; addTreeOutline(step);
     const walls = addMesh(new THREE.BoxGeometry(3.44, 2.12, 2.64), wallMat, house); walls.position.y = 1.2; addTreeOutline(walls);
     const roof = addMesh(new THREE.ConeGeometry(2.48, 1.72, 4), roofMat, house); roof.position.y = 2.82; roof.rotation.y = Math.PI / 4; addTreeOutline(roof);
@@ -304,6 +380,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     tree.position.set(x, 0, z);
     tree.scale.setScalar(scale);
     world.add(tree);
+    addCircleCollider(x, z, 1.08 * scale);
     const trunk = addMesh(new THREE.CylinderGeometry(0.18, 0.26, 1.55, 7), mat(0x625b58), tree); trunk.position.y = 0.77; addTreeOutline(trunk);
     const branch = addMesh(new THREE.CylinderGeometry(0.075, 0.11, 1.05, 6), mat(0x55565a), tree); branch.position.set(0.24, 1.42, 0); branch.rotation.z = -0.72; addTreeOutline(branch);
     const branchTwo = addMesh(new THREE.CylinderGeometry(0.06, 0.09, 0.82, 6), mat(0x55565a), tree); branchTwo.position.set(-0.25, 1.58, 0.06); branchTwo.rotation.z = 0.67; addTreeOutline(branchTwo);
@@ -367,6 +444,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
 
   function makeChest() {
     const group = new THREE.Group(); group.position.copy(chestSpot); world.add(group);
+    const collider = addCircleCollider(chestSpot.x, chestSpot.z, 0.92, false);
     const base = addMesh(new THREE.BoxGeometry(1.45, 0.72, 1.05), mat(0x71594e), group);
     base.position.y = 0.39; base.castShadow = true;
     const lid = addMesh(new THREE.BoxGeometry(1.52, 0.26, 1.1), mat(0x9a7755), group);
@@ -375,7 +453,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     clasp.position.set(0, 0.56, -0.56);
     const label = makeLabel('♡ Cofre'); label.position.y = 1.85; group.add(label);
     group.visible = false;
-    markers.push({ group, label, position: chestSpot, kind: 'chest' });
+    markers.push({ group, label, position: chestSpot, kind: 'chest', collider });
   }
 
   function createFallbackPlayer() {
@@ -454,7 +532,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     if (held[key] && !wasHeld && !won) {
       const step = directionVector().normalize();
       if (step.lengthSq()) {
-        player.position.addScaledVector(step, 0.32);
+        movePlayerBy(step.x * 0.32, step.z * 0.32);
         player.rotation.y = Math.atan2(step.x, step.z);
       }
     }
@@ -490,7 +568,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
       onProgress(count);
       if (count === 3) {
         const chest = markers.find(marker => marker.kind === 'chest');
-        if (chest) { chest.group.visible = true; chest.group.scale.setScalar(0.08); chestAppearedAt = performance.now(); }
+        if (chest) { chest.group.visible = true; chest.group.scale.setScalar(0.08); chest.collider.active = true; chestAppearedAt = performance.now(); }
         onSound('chest-ready');
         onStatus('¡Encontraste las tres llaves! El cofre ha aparecido.');
       }
@@ -512,7 +590,10 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     player.position.set(0, 0, 0);
     releaseMovement();
     keysFound.fill(false); won = false;
-    markers.forEach(m => { m.group.visible = m.kind !== 'chest' ? true : false; if (m.kind === 'chest') m.group.scale.setScalar(1); });
+    markers.forEach(m => {
+      m.group.visible = m.kind !== 'chest';
+      if (m.kind === 'chest') { m.group.scale.setScalar(1); m.collider.active = false; }
+    });
     onProgress(0);
     onStatus('Explora la aldea y descubre sus secretos.');
   }
@@ -540,12 +621,17 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
   makeVillageFloor();
   makeFountain(0, -4.25);
   [[-6.4, -1.4], [6.4, -1.4], [-5.2, 6.1], [5.2, 6.1], [-2.1, -10], [2.1, -10]].forEach((p, i) => makeLamp(...p, i * 0.86));
+  [[-18, -4.8], [18, -4.8], [-24, 3], [24, 3], [-3.4, -19], [3.4, -25], [-3.4, 18], [3.4, 31]].forEach((p, i) => makeLamp(...p, i * 1.31 + 0.4));
   makeHouse(-12, -10, 0xb7a58c, 0x66586d, 0.65, 0.92);
   makeHouse(12, -10, 0x9faea7, 0x4d6178, -0.65, 1);
   makeHouse(-13, 5.5, 0x929fa7, 0x69516b, -2.35, 0.94);
   makeHouse(13, 6, 0xc0a78f, 0x795957, 2.35, 0.9);
-  makeHouse(0, -17, 0x9eaa9c, 0x516b78, 0, 1.04);
-  [[-15, -3, 0.92], [15, -3, 0.96], [-15, 11, 0.92], [15, 11, 1], [-9, 14, 0.9], [9, 14, 0.96]].forEach(p => makeTree(...p));
+  makeHouse(-8, -17, 0x9eaa9c, 0x516b78, Math.PI / 2, 1.04);
+  makeHouse(-29.25, -1, 0xb3a58c, 0x6c5f70, Math.PI / 2, 1.02);
+  makeHouse(29.25, -1, 0x9cad9f, 0x516679, -Math.PI / 2, 1);
+  makeHouse(0, -32.25, 0xa1aa9b, 0x6c6578, Math.PI, 1.04);
+  makeHouse(0, 42.25, 0xc0a78f, 0x795957, 0, 1.05);
+  [[-18, -8, 0.95], [18, -8, 1], [-18, 9, 0.92], [18, 9, 1], [-8, 20, 0.9], [8, 20, 0.95], [-8, -25, 0.95], [8, -25, 0.9], [-8, 31, 1], [8, 31, 0.95]].forEach(p => makeTree(...p));
   makeFireflies();
   makeFlowers();
   makeChest();
@@ -579,7 +665,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     const direction = moving ? movement.clone().normalize() : movement;
     if (moving && !won) {
       const speed = 3.7;
-      player.position.addScaledVector(direction, speed * dt * movementStrength);
+      movePlayerBy(direction.x * speed * dt * movementStrength, direction.z * speed * dt * movementStrength);
       player.rotation.y = Math.atan2(direction.x, direction.z);
       walkBlend = Math.min(1, walkBlend + dt * 7);
     } else walkBlend = Math.max(0, walkBlend - dt * 7);
