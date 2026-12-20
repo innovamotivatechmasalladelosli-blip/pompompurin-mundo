@@ -9,7 +9,10 @@ const toolName = document.querySelector('#tool-name');
 const inventoryOutputs = {
   dirt: document.querySelector('#inventory-dirt'),
   stone: document.querySelector('#inventory-stone'),
-  crystal: document.querySelector('#inventory-crystal')
+  crystal: document.querySelector('#inventory-crystal'),
+  apple: document.querySelector('#inventory-apple'),
+  bread: document.querySelector('#inventory-bread'),
+  pudding: document.querySelector('#inventory-pudding')
 };
 const inventorySlots = document.querySelector('#inventory-slots');
 const inventoryUsed = document.querySelector('#inventory-used');
@@ -127,22 +130,30 @@ function renderEconomy(state = {}) {
   if (backpackStatus) backpackStatus.textContent = state.backpackOwned ? 'Mochila ampliada' : 'Mochila básica · mejora con Don Tacho';
   if (inventorySlots) {
     const contents = [];
-    for (const [key, label, icon] of [['dirt', 'Tierra', 'T'], ['stone', 'Piedra', 'P'], ['crystal', 'Cristal', 'C']]) {
+    for (const [key, label, icon, consumable] of [
+      ['dirt', 'Tierra', 'T', false], ['stone', 'Piedra', 'P', false], ['crystal', 'Cristal', 'C', false],
+      ['apple', 'Manzana silvestre', 'M', true], ['bread', 'Pan de miel', 'P', true], ['pudding', 'Pudín de vainilla', 'D', true]
+    ]) {
       const count = Math.max(0, Math.floor(Number(state.inventory?.[key]) || 0));
-      for (let index = 0; index < count; index += 1) contents.push({ key, label, icon });
+      for (let index = 0; index < count; index += 1) contents.push({ key, label, icon, consumable });
     }
     inventorySlots.replaceChildren();
     for (let index = 0; index < capacity; index += 1) {
       const item = contents[index];
-      const slot = document.createElement('span');
+      const slot = document.createElement(item?.consumable ? 'button' : 'span');
       slot.className = `inventory-slot${item ? ` has-${item.key}` : ''}`;
-      slot.setAttribute('role', 'listitem');
-      slot.setAttribute('aria-label', item ? `${item.label}, espacio ${index + 1}` : `Espacio vacío ${index + 1}`);
+      if (!item?.consumable) slot.setAttribute('role', 'img');
+      slot.setAttribute('aria-label', item ? `${item.label}${item.consumable ? ', tocar para comer' : ''}, espacio ${index + 1}` : `Espacio vacío ${index + 1}`);
       if (item) {
         const icon = document.createElement('b');
         icon.className = 'slot-icon';
         icon.textContent = item.icon;
         slot.append(icon);
+        if (item.consumable) {
+          slot.type = 'button';
+          slot.dataset.consumeFood = item.key;
+          slot.title = `Comer ${item.label}`;
+        }
       }
       inventorySlots.append(slot);
     }
@@ -335,6 +346,23 @@ function renderAdventureMap() {
     if (feature.kind === 'lamp') {
       ctx.fillStyle = 'rgba(233, 189, 104, .2)'; ctx.beginPath(); ctx.arc(center.x, center.y, 3.7, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = '#e9bd68'; ctx.strokeStyle = '#fff2ca'; ctx.lineWidth = 0.8; ctx.beginPath(); ctx.arc(center.x, center.y, 1.7, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      return;
+    }
+    if (feature.kind === 'food-vendor') {
+      ctx.fillStyle = 'rgba(199, 131, 112, .22)'; ctx.beginPath(); ctx.arc(center.x, center.y, 4.5, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#c78370'; ctx.strokeStyle = '#fff1d2'; ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.arc(center.x, center.y, 2.3, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      return;
+    }
+    if (feature.kind === 'animal') {
+      ctx.fillStyle = '#a45746'; ctx.strokeStyle = '#fff1d2'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(center.x, center.y - 3.3); ctx.lineTo(center.x + 3.2, center.y + 2.5); ctx.lineTo(center.x - 3.2, center.y + 2.5); ctx.closePath(); ctx.fill(); ctx.stroke();
+      return;
+    }
+    if (['mine', 'mine-exit', 'mountain-mine', 'mountain-mine-exit'].includes(feature.kind)) {
+      ctx.fillStyle = feature.kind.startsWith('mountain') ? '#4b6567' : '#394b50';
+      ctx.strokeStyle = '#f3e4c2'; ctx.lineWidth = 1.1;
+      ctx.beginPath(); ctx.arc(center.x, center.y, feature.kind.startsWith('mountain') ? 3.8 : 3.2, Math.PI, 0); ctx.lineTo(center.x + 3.3, center.y + 2.3); ctx.lineTo(center.x - 3.3, center.y + 2.3); ctx.closePath(); ctx.fill(); ctx.stroke();
       return;
     }
     if (feature.kind === 'bin') {
@@ -713,6 +741,19 @@ function bootWorld() {
       onEconomy: state => { renderEconomy(state); if (!applyingSnapshot) saveLocally(); },
       onSocial: renderSocial,
       onPrompt: updateInteractionPrompt,
+      onDamage: ({ amount = 0, source = 'Un animal' } = {}) => {
+        const damage = Math.max(0, Number(amount) || 0);
+        needs.health = Math.max(0, Math.min(100, needs.health - damage));
+        renderNeeds();
+        showStatus(`${source} te lastimó: −${Math.round(damage)} de vida.`, true);
+        saveLocally();
+      },
+      onFoodEaten: ({ hunger = 0, health = 0 } = {}) => {
+        needs.hunger = Math.max(0, Math.min(100, needs.hunger + Math.max(0, Number(hunger) || 0)));
+        needs.health = Math.max(0, Math.min(100, needs.health + Math.max(0, Number(health) || 0)));
+        renderNeeds();
+        saveLocally();
+      },
       onReady: () => {
         status.textContent = 'Explora la aldea y busca tres llaves';
         status.classList.add('visible');
@@ -827,13 +868,19 @@ adventureModal?.addEventListener('close', () => {
   world?.setInputPaused?.(false);
   adventureButton?.focus();
 });
-soundToggle.addEventListener('click', () => {
-  const next = !soundKit.isEnabled();
-  soundKit.setEnabled(next);
-  if (next) soundKit.unlock();
-  soundKit.play('ui');
-});
-window.addEventListener('resize', updateOrientationLock, { passive: true });
+  soundToggle.addEventListener('click', () => {
+    const next = !soundKit.isEnabled();
+    soundKit.setEnabled(next);
+    if (next) soundKit.unlock();
+    soundKit.play('ui');
+  });
+  inventorySlots?.addEventListener('click', event => {
+    const foodSlot = event.target instanceof Element ? event.target.closest('[data-consume-food]') : null;
+    if (!foodSlot || !world?.consumeFood) return;
+    soundKit.unlock();
+    world.consumeFood(foodSlot.dataset.consumeFood);
+  });
+  window.addEventListener('resize', updateOrientationLock, { passive: true });
 window.addEventListener('orientationchange', () => window.setTimeout(updateOrientationLock, 100), { passive: true });
 coarsePointerQuery.addEventListener?.('change', updateOrientationLock);
 hoverNoneQuery.addEventListener?.('change', updateOrientationLock);

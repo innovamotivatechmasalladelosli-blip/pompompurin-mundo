@@ -256,6 +256,8 @@ html:not(.touch-layout) .touch-controls { display: none; }
 .legend-market { border: 2px solid #f1c66f; border-radius: 2px !important; background: #596c68; }
 .legend-house { border: 1px solid #62685e; border-radius: 2px !important; background: #b7a58c; }
 .legend-shop { border: 1px solid #805b40; border-radius: 2px !important; background: #d49a67; }
+.legend-food { border: 1px solid #fff1d2; background: #c78370; }
+.legend-animal { border: 1px solid #fff1d2; background: #a45746; transform: rotate(45deg); }
 .legend-car { width: 14px !important; height: 8px !important; border: 1px solid #435560; border-radius: 3px !important; background: #718a96; }
 .legend-bin { border: 1px solid #f4ead2; border-radius: 2px !important; background: #58716b; }
 .legend-lamp { border: 1px solid #fff2ca; background: #e9bd68; box-shadow: 0 0 6px rgba(233, 189, 104, .7); }
@@ -317,10 +319,16 @@ html:not(.touch-layout) .touch-controls { display: none; }
 .inventory-heading > span { color: #7c766a; font-size: .62rem; font-weight: 700; letter-spacing: 0; text-transform: none; font-variant-numeric: tabular-nums; }
 .inventory-slots { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 4px; }
 .inventory-slot { display: grid; place-items: center; aspect-ratio: 1; min-width: 0; border: 1px solid rgba(70, 83, 79, .22); border-radius: 5px; background: rgba(255, 252, 244, .55); box-shadow: inset 0 1px 2px rgba(255, 255, 255, .44); }
+button.inventory-slot { padding: 0; font: inherit; cursor: pointer; transition: transform .12s ease, background .12s ease, border-color .12s ease; }
+button.inventory-slot:hover { border-color: rgba(168, 119, 75, .7); background: rgba(255, 248, 226, .92); transform: translateY(-1px); }
+button.inventory-slot:active { transform: scale(.94); }
 .inventory-slot .slot-icon { display: grid; place-items: center; width: 72%; height: 72%; border-radius: 4px; color: #fff7dc; font-size: clamp(.58rem, 1.2vw, .78rem); line-height: 1; text-shadow: 0 1px 2px rgba(33, 39, 44, .45); }
 .inventory-slot.has-dirt .slot-icon { background: #9a7957; }
 .inventory-slot.has-stone .slot-icon { background: #687b80; }
 .inventory-slot.has-crystal .slot-icon { background: #648f8d; }
+.inventory-slot.has-apple .slot-icon { background: #a65f52; }
+.inventory-slot.has-bread .slot-icon { background: #b58b52; }
+.inventory-slot.has-pudding .slot-icon { background: #957c9c; }
 .inventory-footer { color: #6b746f; font-size: .58rem; line-height: 1.2; }
 .inventory-footer > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .inventory-footer > span:last-child { flex: 0 0 auto; color: #8a6b3e; font-weight: 700; }
