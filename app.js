@@ -14,6 +14,7 @@ const soundToggle = document.querySelector('#sound-toggle');
 const soundIcon = document.querySelector('#sound-icon');
 const soundLabel = document.querySelector('#sound-label');
 const guideCard = document.querySelector('#guide-card');
+const brandLockup = document.querySelector('.brand-lockup');
 const joystick = document.querySelector('#move-joystick');
 const joystickThumb = document.querySelector('#joystick-thumb');
 const movementButtons = [...document.querySelectorAll('[data-direction]')];
@@ -23,18 +24,19 @@ const orientationHelp = document.querySelector('#orientation-help');
 
 let world = null;
 let statusTimer = null;
-let guideTimer = null;
-let guideFadeTimer = null;
+let introTimer = null;
+let introFadeTimer = null;
 let joystickPointerId = null;
 const heldDirections = new Set();
 const releaseTimers = new Map();
 const pressTimes = new Map();
 const MIN_TAP_MOVE_MS = 280;
-const GUIDE_VISIBLE_MS = 10000;
-const GUIDE_FADE_MS = 1200;
+const INTRO_VISIBLE_MS = 8800;
+const INTRO_FADE_MS = 1200;
 let orientationFrame = 0;
 let dispatchingResize = false;
-const mobilePortraitQuery = window.matchMedia('(orientation: portrait) and (max-width: 900px) and (pointer: coarse)');
+const coarsePointerQuery = window.matchMedia('(pointer: coarse)');
+const hoverNoneQuery = window.matchMedia('(hover: none)');
 
 const soundKit = createSoundKit({
   onChange: enabled => {
@@ -59,19 +61,35 @@ function setProgress(value) {
   progress.textContent = `${count} / 3`;
 }
 
-function showGuideBriefly() {
-  if (!guideCard) return;
-  window.clearTimeout(guideTimer);
-  window.clearTimeout(guideFadeTimer);
-  guideCard.hidden = false;
-  guideCard.classList.remove('is-fading');
-  guideTimer = window.setTimeout(() => {
-    guideCard.classList.add('is-fading');
-    guideFadeTimer = window.setTimeout(() => {
-      guideCard.hidden = true;
-      guideCard.classList.remove('is-fading');
-    }, GUIDE_FADE_MS);
-  }, GUIDE_VISIBLE_MS);
+function updateWaterControls(state = {}) {
+  const label = digButton?.querySelector('.action-label');
+  if (!label) return;
+  const swimming = Boolean(state.swimming);
+  const diving = Boolean(state.diving);
+  label.textContent = swimming ? (diving ? 'Subir' : 'Bucear') : 'Escarbar';
+  digButton.setAttribute('aria-label', swimming
+    ? (diving ? 'Volver a la superficie' : 'Sumergirse en el lago')
+    : 'Escarbar para buscar una llave');
+}
+
+function showIntroBriefly() {
+  const targets = [brandLockup, guideCard].filter(Boolean);
+  if (!targets.length) return;
+  window.clearTimeout(introTimer);
+  window.clearTimeout(introFadeTimer);
+  targets.forEach(element => {
+    element.hidden = false;
+    element.classList.remove('is-fading');
+  });
+  introTimer = window.setTimeout(() => {
+    targets.forEach(element => element.classList.add('is-fading'));
+    introFadeTimer = window.setTimeout(() => {
+      targets.forEach(element => {
+        element.hidden = true;
+        element.classList.remove('is-fading');
+      });
+    }, INTRO_FADE_MS);
+  }, INTRO_VISIBLE_MS);
 }
 
 function resetJoystick(releaseCapture = true) {
@@ -189,12 +207,13 @@ function bootWorld() {
       onProgress: setProgress,
       onWin: openVictory,
       onSound: name => soundKit.play(name),
+      onWaterState: updateWaterControls,
       onReady: () => {
         status.textContent = 'Explora la aldea y busca tres llaves';
         status.classList.add('visible');
         window.clearTimeout(statusTimer);
         statusTimer = window.setTimeout(() => status.classList.remove('visible'), 3600);
-        showGuideBriefly();
+        showIntroBriefly();
       }
     });
     if (!world || typeof world.move !== 'function' || typeof world.dig !== 'function' || typeof world.setMovementVector !== 'function') {
@@ -209,13 +228,23 @@ function bootWorld() {
   }
 }
 
-function isMobilePortrait() {
-  return mobilePortraitQuery.matches;
+function usesTouchControls() {
+  const compactViewport = Math.min(window.innerWidth, window.innerHeight) <= 950;
+  const touchInput = coarsePointerQuery.matches || (navigator.maxTouchPoints > 0 && hoverNoneQuery.matches);
+  return compactViewport && touchInput;
+}
+
+function updateDeviceMode() {
+  const touch = usesTouchControls();
+  document.documentElement.classList.toggle('touch-layout', touch);
+  document.documentElement.dataset.inputMode = touch ? 'touch' : 'keyboard';
+  return touch;
 }
 
 function updateOrientationLock() {
   if (dispatchingResize) return;
-  const locked = isMobilePortrait();
+  const touch = updateDeviceMode();
+  const locked = touch && window.innerHeight > window.innerWidth;
   orientationLock.hidden = !locked;
   orientationLock.setAttribute('aria-hidden', String(!locked));
   if (locked) stopAllMovement();
@@ -288,7 +317,8 @@ soundToggle.addEventListener('click', () => {
 });
 window.addEventListener('resize', updateOrientationLock, { passive: true });
 window.addEventListener('orientationchange', () => window.setTimeout(updateOrientationLock, 100), { passive: true });
-mobilePortraitQuery.addEventListener?.('change', updateOrientationLock);
+coarsePointerQuery.addEventListener?.('change', updateOrientationLock);
+hoverNoneQuery.addEventListener?.('change', updateOrientationLock);
 digButton.addEventListener('click', dig);
 window.addEventListener('blur', stopAllMovement);
 document.addEventListener('visibilitychange', () => {
@@ -299,6 +329,7 @@ function closeAndRestart() {
   closeVictory();
   soundKit.play('reset');
   world?.reset();
+  showIntroBriefly();
   showStatus('La aventura comienza de nuevo');
 }
 

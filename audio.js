@@ -154,6 +154,18 @@ export function createSoundKit({ onChange = () => {} } = {}) {
         playTone(523.25, 0.12, 0.035, 'triangle');
         playTone(783.99, 0.18, 0.04, 'triangle', 0.09);
         break;
+      case 'splash':
+        playNoise(0.28, 0.09, 980, 0, 'bandpass');
+        playTone(320, 0.24, 0.035, 'sine', 0, -110);
+        break;
+      case 'dive':
+        playNoise(0.3, 0.07, 560, 0, 'lowpass');
+        playTone(440, 0.3, 0.035, 'triangle', 0, -220);
+        break;
+      case 'surface':
+        playNoise(0.22, 0.08, 1150, 0, 'highpass');
+        playTone(523.25, 0.2, 0.035, 'sine');
+        break;
       default: break;
     }
   }

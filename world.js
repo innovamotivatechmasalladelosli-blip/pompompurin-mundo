@@ -6,15 +6,15 @@ import { GLTFLoader } from './GLTFLoader.js';
  * El módulo no crea HTML: dibuja únicamente en el canvas #world y expone
  * el pequeño contrato que consume la interfaz de la página.
  */
-export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = () => {}, onReady = () => {}, onSound = () => {} } = {}) {
+export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = () => {}, onReady = () => {}, onSound = () => {}, onWaterState = () => {} } = {}) {
   const canvas = document.querySelector('#world');
   if (!canvas) return { move() {}, dig() {}, reset() {} };
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x18233c);
-  scene.fog = new THREE.Fog(0x18233c, 56, 124);
+  scene.fog = new THREE.Fog(0x18233c, 78, 176);
 
-  const camera = new THREE.OrthographicCamera(-8, 8, 6, -6, 0.1, 180);
+  const camera = new THREE.OrthographicCamera(-8, 8, 6, -6, 0.1, 260);
   camera.position.set(10, 12, 12);
   camera.lookAt(0, 0, 0);
 
@@ -43,8 +43,9 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
 
   const world = new THREE.Group();
   scene.add(world);
+  const spawnSpot = new THREE.Vector3(-7.2, 0, 2.8);
   const player = new THREE.Group();
-  player.position.set(0, 0, 0);
+  player.position.copy(spawnSpot);
   world.add(player);
   let playerVisual;
   let mixer;
@@ -64,8 +65,15 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     new THREE.Vector3(0.8, 0, 5.4)
   ];
   const chestSpot = new THREE.Vector3(0, 0, 8.6);
+  const lakeZones = [
+    { x: -47, z: -1, rx: 8.2, rz: 6.2, name: 'Laguna oeste' },
+    { x: 47, z: -1, rx: 8.2, rz: 6.2, name: 'Laguna este' },
+    { x: 0, z: 57, rx: 9.6, rz: 7, name: 'Lago del sur' }
+  ];
   const markers = [];
   const movingTiles = [];
+  const lakes = [];
+  const diveBubbles = [];
   const trees = [];
   const lanterns = [];
   const fireflies = [];
@@ -75,15 +83,23 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
   let visualBaseScale = new THREE.Vector3(1, 1, 1);
   let stepClock = 0;
   let chestAppearedAt = 0;
+  let activeLake = null;
+  let diving = false;
+  let swimBlend = 0;
+  let diveBlend = 0;
+  let diveUntil = 0;
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   const mat = (color, roughness = 0.9) => new THREE.MeshStandardMaterial({ color, roughness, flatShading: true });
   const watercolorTexture = makeWatercolorTexture();
+  const pastureTexture = makePastureTexture();
   const foliageTexture = makeFoliageTexture();
   const cobbleTexture = makeCobbleTexture();
-  const grassMat = new THREE.MeshStandardMaterial({ color: 0x829187, map: watercolorTexture, roughness: 1, flatShading: true });
+  const rockTexture = makeRockTexture();
+  const lakeTexture = makeLakeWaterTexture();
+  const grassMat = new THREE.MeshStandardMaterial({ color: 0xffffff, map: pastureTexture, roughness: 1, flatShading: true });
   const grassDark = mat(0x304a4e);
-  const waterMat = new THREE.MeshStandardMaterial({ color: 0x68b7c0, emissive: 0x1b6976, emissiveIntensity: 0.32, roughness: 0.3, metalness: 0.02, transparent: true, opacity: 0.9 });
+  const waterMat = new THREE.MeshStandardMaterial({ color: 0xc1e1dc, map: lakeTexture, emissive: 0x1b6976, emissiveIntensity: 0.18, roughness: 0.32, metalness: 0.02, transparent: true, opacity: 0.86, depthWrite: false });
   const flowerMats = [mat(0xc4a3b3), mat(0xe3c68b), mat(0x9fb3d0), mat(0xe2c9b4)];
 
   function makeWatercolorTexture() {
@@ -142,6 +158,77 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     texture.wrapS = texture.wrapT = THREE.RepeatWrapping; texture.repeat.set(1.6, 1.6); return texture;
   }
 
+  function makePastureTexture() {
+    const size = 256;
+    const c = document.createElement('canvas'); c.width = c.height = size;
+    const ctx = c.getContext('2d'); ctx.fillStyle = '#73866b'; ctx.fillRect(0, 0, size, size);
+    const hash = n => { const v = Math.sin(n) * 43758.5453; return v - Math.floor(v); };
+    const wrappedPaint = (paint, x, y, rx, ry) => {
+      const shiftsX = [0]; const shiftsY = [0];
+      if (x - rx < 0) shiftsX.push(size);
+      if (x + rx > size) shiftsX.push(-size);
+      if (y - ry < 0) shiftsY.push(size);
+      if (y + ry > size) shiftsY.push(-size);
+      shiftsX.forEach(ox => shiftsY.forEach(oy => paint(x + ox, y + oy)));
+    };
+    const washes = ['#a6b68a', '#8da67e', '#b2ad83', '#718d79', '#c1b98d'];
+    for (let i = 0; i < 72; i += 1) {
+      const x = hash(i * 17.71 + 1) * size; const y = hash(i * 31.37 + 2) * size;
+      const rx = 12 + hash(i * 7.13 + 5) * 23; const ry = 8 + hash(i * 11.7 + 3) * 16;
+      ctx.globalAlpha = 0.12 + hash(i * 2.89) * 0.12; ctx.fillStyle = washes[i % washes.length];
+      wrappedPaint((px, py) => { ctx.beginPath(); ctx.ellipse(px, py, rx, ry, hash(i * 3.2) * Math.PI, 0, Math.PI * 2); ctx.fill(); }, x, y, rx, ry);
+    }
+    const bladeColors = ['#c1c08b', '#a4b487', '#8aa47b', '#d0c391', '#6e8b70'];
+    for (let i = 0; i < 420; i += 1) {
+      const x = hash(i * 13.17 + 7) * size; const y = hash(i * 19.91 + 4) * size;
+      const height = 3 + hash(i * 5.31) * 7; const spread = 1 + hash(i * 7.77) * 2;
+      ctx.globalAlpha = 0.26 + hash(i * 9.13) * 0.28; ctx.strokeStyle = bladeColors[i % bladeColors.length]; ctx.lineWidth = 0.7 + hash(i * 4.1) * 0.7;
+      wrappedPaint((px, py) => {
+        ctx.beginPath(); ctx.moveTo(px - spread, py); ctx.quadraticCurveTo(px, py - height * 0.65, px + spread * 0.2, py - height); ctx.stroke();
+      }, x, y, spread + 1, height + 1);
+    }
+    ctx.globalAlpha = 0.3; ctx.fillStyle = '#f1d69b';
+    for (let i = 0; i < 44; i += 1) {
+      const x = hash(i * 23.1 + 9) * size; const y = hash(i * 41.3 + 6) * size;
+      wrappedPaint((px, py) => { ctx.beginPath(); ctx.arc(px, py, 1.2, 0, Math.PI * 2); ctx.fill(); }, x, y, 2, 2);
+    }
+    ctx.globalAlpha = 1;
+    const texture = new THREE.CanvasTexture(c); texture.colorSpace = THREE.SRGBColorSpace;
+    texture.wrapS = texture.wrapT = THREE.RepeatWrapping; texture.repeat.set(1, 1); return texture;
+  }
+
+  function makeRockTexture() {
+    const c = document.createElement('canvas'); c.width = c.height = 256;
+    const ctx = c.getContext('2d'); ctx.fillStyle = '#586777'; ctx.fillRect(0, 0, 256, 256);
+    const facets = ['#71818a', '#475867', '#82908f', '#666d7b', '#a0a08f'];
+    for (let i = 0; i < 90; i += 1) {
+      const x = (i * 73) % 256; const y = (i * 139) % 256;
+      ctx.globalAlpha = 0.12 + (i % 4) * 0.035; ctx.fillStyle = facets[i % facets.length];
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + 12 + (i % 11), y - 4 + (i % 7)); ctx.lineTo(x + 7 + (i % 8), y + 9 + (i % 9)); ctx.closePath(); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    const texture = new THREE.CanvasTexture(c); texture.colorSpace = THREE.SRGBColorSpace;
+    texture.wrapS = texture.wrapT = THREE.RepeatWrapping; return texture;
+  }
+
+  function makeLakeWaterTexture() {
+    const c = document.createElement('canvas'); c.width = c.height = 256;
+    const ctx = c.getContext('2d'); ctx.fillStyle = '#568f9a'; ctx.fillRect(0, 0, 256, 256);
+    const washes = ['#79b8af', '#a8d1b2', '#3d7688', '#8ac8c0'];
+    for (let i = 0; i < 64; i += 1) {
+      ctx.globalAlpha = 0.08 + (i % 4) * 0.025; ctx.fillStyle = washes[i % washes.length];
+      ctx.beginPath(); ctx.ellipse((i * 71) % 256, (i * 113) % 256, 10 + (i % 9) * 4, 4 + (i % 5) * 3, i * 0.29, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.globalAlpha = 0.18; ctx.strokeStyle = '#d5e6c0'; ctx.lineWidth = 1.1;
+    for (let i = 0; i < 48; i += 1) {
+      const x = (i * 67) % 256; const y = (i * 97) % 256;
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.quadraticCurveTo(x + 8, y - 2, x + 15, y); ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+    const texture = new THREE.CanvasTexture(c); texture.colorSpace = THREE.SRGBColorSpace;
+    texture.wrapS = texture.wrapT = THREE.RepeatWrapping; texture.repeat.set(2, 2); return texture;
+  }
+
   function makeGrassGeometry() {
     const geometry = new THREE.BufferGeometry();
     const vertices = new Float32Array([
@@ -155,7 +242,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
   const grassShader = new THREE.ShaderMaterial({
     uniforms: { time: { value: 0 }, playerPosition: { value: new THREE.Vector3() }, playerMovement: { value: new THREE.Vector2() } },
     vertexShader: `uniform float time; uniform vec3 playerPosition; uniform vec2 playerMovement; varying float vShade; void main() { vec4 world = instanceMatrix * vec4(position, 1.0); vec3 worldPos = (modelMatrix * world).xyz; float d = distance(worldPos.xz, playerPosition.xz); float breeze = sin(time * 1.7 + worldPos.x * 0.42 + worldPos.z * 0.31) * 0.075; float response = max(0.0, 1.0 - d / 2.5); float push = response * 0.55; world.x += (breeze + push * playerMovement.x) * position.y; world.z += (breeze * 0.45 + push * playerMovement.y) * position.y; vShade = 0.88 + 0.12 * sin(worldPos.x * 0.7 + worldPos.z * 0.35); gl_Position = projectionMatrix * modelViewMatrix * world; }`,
-    fragmentShader: `varying float vShade; void main() { gl_FragColor = vec4(vec3(0.16, 0.28, 0.28) * vShade, 1.0); }`, side: THREE.DoubleSide
+    fragmentShader: `varying float vShade; void main() { gl_FragColor = vec4(vec3(0.27, 0.41, 0.24) * vShade, 1.0); }`, side: THREE.DoubleSide
   });
 
   function addMesh(geometry, material, parent = world, shadow = true) {
@@ -223,34 +310,58 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     return new THREE.MeshStandardMaterial({ color: 0xffffff, map, roughness: 1, flatShading: true });
   }
 
+  function isNearLake(x, z) {
+    return lakeZones.some(lake => {
+      const dx = (x - lake.x) / (lake.rx + 1.8);
+      const dz = (z - lake.z) / (lake.rz + 1.8);
+      return dx * dx + dz * dz < 1;
+    });
+  }
+
+  function populateGrass({ tile, grass }) {
+    const dummy = new THREE.Object3D();
+    const tileX = Math.round(tile.position.x / 24);
+    const tileZ = Math.round(tile.position.z / 24);
+    const hash = n => { const v = Math.sin(n) * 43758.5453; return v - Math.floor(v); };
+    for (let i = 0; i < grass.count; i += 1) {
+      const seed = (tileX + 17) * 127.1 + (tileZ + 31) * 311.7 + i * 74.7;
+      const localX = (hash(seed + 2) - 0.5) * 23.4;
+      const localZ = (hash(seed + 8) - 0.5) * 23.4;
+      const x = tile.position.x + localX;
+      const z = tile.position.z + localZ;
+      const inPlaza = Math.hypot(x, z + 1) < 16.1;
+      const onSouthRoad = Math.abs(x) < 2.75 && z > 14.2 && z < 49.8;
+      const onNorthRoad = Math.abs(x) < 2.75 && z > -43 && z < -16.2;
+      const onSideRoad = Math.abs(z + 1) < 2.75 && Math.abs(x) > 14.2 && Math.abs(x) < 37.6;
+      const onPath = inPlaza || onSouthRoad || onNorthRoad || onSideRoad || isNearLake(x, z);
+      const angle = i * 2.39996 + hash(seed + 13) * 0.7;
+      const size = onPath ? 0 : 0.38 + hash(seed + 15) * 0.38;
+      dummy.position.set(localX, 0, localZ);
+      dummy.rotation.y = angle;
+      dummy.scale.set(size, size, size);
+      dummy.updateMatrix();
+      grass.setMatrixAt(i, dummy.matrix);
+    }
+    grass.instanceMatrix.needsUpdate = true;
+    grass.computeBoundingSphere();
+  }
+
   function makeGround() {
+    const grassGeometry = makeGrassGeometry();
     for (let gx = -2; gx <= 2; gx += 1) {
       for (let gz = -2; gz <= 2; gz += 1) {
-        const tile = addMesh(new THREE.PlaneGeometry(24.5, 24.5), grassMat, world, false);
+        const tile = addMesh(new THREE.PlaneGeometry(24, 24), grassMat, world, false);
         tile.rotation.x = -Math.PI / 2;
         tile.position.set(gx * 24, -0.08, gz * 24);
-        movingTiles.push(tile);
-        const grassCount = 760;
-        const grass = new THREE.InstancedMesh(makeGrassGeometry(), grassShader, grassCount);
+        const grassCount = 560;
+        const grass = new THREE.InstancedMesh(grassGeometry, grassShader, grassCount);
         // Contrarresta la rotación del plano para mantener las hojas verticales.
         grass.rotation.x = Math.PI / 2;
         grass.position.z = 0.10;
-        const dummy = new THREE.Object3D();
-        for (let i = 0; i < grassCount; i += 1) {
-          const angle = i * 2.39996;
-          const hash = n => { const v = Math.sin(n) * 43758.5453; return v - Math.floor(v); };
-          dummy.position.set((hash(i * 12.9898 + 2) - 0.5) * 23.8, 0, (hash(i * 78.233 + 8) - 0.5) * 23.8);
-          const px = gx * 24 + dummy.position.x, pz = gz * 24 + dummy.position.z;
-          const inPlaza = Math.hypot(px, pz + 1) < 14.1;
-          const onSouthRoad = Math.abs(px) < 2.45 && pz > 11.2 && pz < 40.3;
-          const onNorthRoad = Math.abs(px) < 2.45 && pz > -30.3 && pz < -13.2;
-          const onSideRoad = Math.abs(pz + 1) < 2.45 && Math.abs(px) > 12.1 && Math.abs(px) < 27.2;
-          const onPath = onSouthRoad || onNorthRoad || onSideRoad;
-          dummy.rotation.y = angle; const size = inPlaza || onPath ? 0 : 0.42 + (i % 7) * 0.055;
-          dummy.scale.set(size, size, size); dummy.updateMatrix(); grass.setMatrixAt(i, dummy.matrix);
-        }
-        grass.instanceMatrix.needsUpdate = true;
-        grass.castShadow = false; grass.receiveShadow = false; grass.frustumCulled = false; tile.add(grass);
+        grass.castShadow = false; grass.receiveShadow = false; grass.frustumCulled = true; tile.add(grass);
+        const groundTile = { tile, grass };
+        movingTiles.push(groundTile);
+        populateGrass(groundTile);
       }
     }
   }
@@ -273,23 +384,23 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
   }
 
   function makeVillageFloor() {
-    const plazaRadius = 12.8;
+    const plazaRadius = 15.4;
     const plaza = addMesh(new THREE.CircleGeometry(plazaRadius, 64), makeCobbleMaterial(plazaRadius * 2, plazaRadius * 2), world, false);
     plaza.rotation.x = -Math.PI / 2; plaza.position.set(0, -0.032, -1);
-    const rim = addMesh(new THREE.TorusGeometry(12.65, 0.11, 5, 64), mat(0x5b6470), world, false);
+    const rim = addMesh(new THREE.TorusGeometry(15.22, 0.11, 5, 64), mat(0x5b6470), world, false);
     rim.rotation.x = Math.PI / 2; rim.position.set(0, 0.005, -1);
-    const innerRim = addMesh(new THREE.TorusGeometry(9.6, 0.055, 5, 56), mat(0xb99a6d), world, false);
+    const innerRim = addMesh(new THREE.TorusGeometry(11.65, 0.055, 5, 56), mat(0xb99a6d), world, false);
     innerRim.rotation.x = Math.PI / 2; innerRim.position.set(0, 0.008, -1);
     const makeRoad = (x, z, width, depth) => {
       const road = addMesh(new THREE.PlaneGeometry(width, depth), makeCobbleMaterial(width, depth), world, false);
       road.rotation.x = -Math.PI / 2;
       road.position.set(x, -0.015, z);
     };
-    // Los caminos comienzan en el borde de la plaza: no hay pavimentos texturizados superpuestos.
-    makeRoad(0, 25.7, 4.2, 28.2);
-    makeRoad(0, -21.7, 4.2, 16.2);
-    makeRoad(19.7, -1, 14.2, 4.2);
-    makeRoad(-19.7, -1, 14.2, 4.2);
+    // Calles con una ligera elevación separan materiales y guían hacia los lagos.
+    makeRoad(0, 32.1, 4.4, 33.4);
+    makeRoad(0, -29.7, 4.4, 26.6);
+    makeRoad(26.5, -1, 22.2, 4.4);
+    makeRoad(-26.5, -1, 22.2, 4.4);
   }
 
   function makeFountain(x, z) {
@@ -314,7 +425,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     fountain.userData.droplet = droplet;
   }
 
-  function makeLamp(x, z, phase = 0) {
+  function makeLamp(x, z, phase = 0, baseIntensity = 1.02) {
     const lamp = new THREE.Group(); lamp.position.set(x, 0, z); world.add(lamp);
     addCircleCollider(x, z, 0.32);
     const iron = mat(0x343d52);
@@ -327,8 +438,8 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     const cap = addMesh(new THREE.ConeGeometry(0.31, 0.25, 4), iron, lantern); cap.position.y = 0.39; cap.rotation.y = Math.PI / 4;
     const crown = addMesh(new THREE.SphereGeometry(0.08, 7, 5), mat(0xd0a966), lantern, false); crown.position.y = -0.2;
     const glow = makeGlowSprite('#ffd28a', 2.6); glow.position.set(0.44, 2.48, 0); lamp.add(glow);
-    const light = new THREE.PointLight(0xffc47d, 1.35, 8.4, 2); light.position.set(0.44, 2.4, 0); lamp.add(light);
-    lanterns.push({ light, glow, phase, baseIntensity: 1.35 });
+    const light = new THREE.PointLight(0xffc47d, baseIntensity, 7.8, 2); light.position.set(0.44, 2.4, 0); lamp.add(light);
+    lanterns.push({ light, glow, phase, baseIntensity });
   }
 
   function makeHouse(x, z, wallColor, roofColor, rotation = 0, scale = 1) {
@@ -365,14 +476,105 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     }
   }
 
-  function makeLake(x, z, sx, sz) {
-    const bank = addMesh(new THREE.CylinderGeometry(1, 1, 0.12, 32), mat(0x9fcf9e), world, false);
-    bank.scale.set(sx, 1, sz);
-    bank.position.set(x, 0.01, z);
-    const lake = addMesh(new THREE.CylinderGeometry(0.92, 0.92, 0.08, 32), waterMat, world, false);
-    lake.scale.set(sx, 1, sz);
-    lake.position.set(x, 0.09, z);
-    lake.rotation.y = 0.2;
+  function makeLake({ x, z, rx, rz, name }) {
+    const lakeGroup = new THREE.Group(); lakeGroup.position.set(x, 0, z); world.add(lakeGroup);
+    const shoreMap = pastureTexture.clone(); shoreMap.repeat.set(1.4, 1.4); shoreMap.needsUpdate = true;
+    const shoreMaterial = new THREE.MeshStandardMaterial({ color: 0xb7bd8e, map: shoreMap, roughness: 1, flatShading: true });
+    const shore = addMesh(new THREE.CircleGeometry(1, 72), shoreMaterial, lakeGroup, false);
+    shore.rotation.x = -Math.PI / 2; shore.scale.set(rx + 1.45, rz + 1.45, 1); shore.position.y = -0.024;
+    const water = addMesh(new THREE.CircleGeometry(1, 72), waterMat, lakeGroup, false);
+    water.rotation.x = -Math.PI / 2; water.scale.set(rx * 0.9, rz * 0.9, 1); water.position.y = 0.035;
+    const ripples = [];
+    [1.7, 3.1, 4.4].forEach((radius, index) => {
+      const ripple = addMesh(new THREE.TorusGeometry(radius, 0.035, 5, 48), new THREE.MeshBasicMaterial({ color: 0xd4ead0, transparent: true, opacity: 0.24, depthWrite: false }), lakeGroup, false);
+      ripple.rotation.x = -Math.PI / 2; ripple.scale.set(1, 0.74, 1); ripple.position.y = 0.052 + index * 0.001;
+      ripples.push({ ripple, phase: index * 1.8 + x * 0.05 });
+    });
+    const lilyMaterial = mat(0x527d66);
+    for (let i = 0; i < 4; i += 1) {
+      const angle = i * 2.39996 + x * 0.08;
+      const px = Math.cos(angle) * rx * 0.48; const pz = Math.sin(angle) * rz * 0.48;
+      const pad = addMesh(new THREE.CircleGeometry(0.42, 10), lilyMaterial, lakeGroup, false);
+      pad.rotation.x = -Math.PI / 2; pad.scale.set(1, 0.72, 1); pad.position.set(px, 0.061, pz);
+      const bloom = addMesh(new THREE.SphereGeometry(0.095, 7, 5), flowerMats[i % flowerMats.length], lakeGroup, false);
+      bloom.position.set(px + 0.08, 0.14, pz - 0.03);
+    }
+    const label = makeLabel(name, '#f6efd9'); label.position.set(0, 2.1, -(rz + 1.8)); lakeGroup.add(label);
+    const lake = { x, z, rx: rx * 0.9, rz: rz * 0.9, name, group: lakeGroup, water, ripples, surfaceY: 0.035, bottomY: -2.35 };
+    lakes.push(lake);
+    for (let i = 0; i < 3; i += 1) {
+      const bubbleMat = new THREE.MeshBasicMaterial({ color: 0xc2ece2, transparent: true, opacity: 0.72, depthWrite: false });
+      const bubble = addMesh(new THREE.SphereGeometry(0.09 + i * 0.025, 8, 6), bubbleMat, world, false);
+      bubble.visible = false; diveBubbles.push({ bubble, phase: i * 2.1 });
+    }
+    return lake;
+  }
+
+  function findLakeAt(x, z) {
+    return lakes.find(lake => {
+      const dx = (x - lake.x) / lake.rx; const dz = (z - lake.z) / lake.rz;
+      return dx * dx + dz * dz < 0.9;
+    }) || null;
+  }
+
+  function notifyWaterState() {
+    onWaterState({ swimming: Boolean(activeLake), diving, lakeName: activeLake?.name || '' });
+  }
+
+  function updateWaterMode(now = performance.now()) {
+    const nextLake = findLakeAt(player.position.x, player.position.z);
+    if (nextLake !== activeLake) {
+      const leftWater = Boolean(activeLake) && !nextLake;
+      activeLake = nextLake;
+      diving = false;
+      if (activeLake) {
+        onSound('splash');
+        onStatus(`Llegaste a ${activeLake.name}. Ahora puedes nadar y bucear.`);
+      } else if (leftWater) {
+        onSound('surface');
+        onStatus('Saliste del agua.');
+      }
+      notifyWaterState();
+    }
+    if (diving && now >= diveUntil) {
+      diving = false;
+      onSound('surface');
+      onStatus('Vuelves a la superficie.');
+      notifyWaterState();
+    }
+    return activeLake;
+  }
+
+  function toggleDive() {
+    if (!activeLake) return false;
+    diving = !diving;
+    if (diving) {
+      diveUntil = performance.now() + 2200;
+      onSound('dive');
+      onStatus('Te sumerges en el lago. Pulsa otra vez para subir.');
+    } else {
+      onSound('surface');
+      onStatus('Volviste a la superficie.');
+    }
+    notifyWaterState();
+    return true;
+  }
+
+  function makeMountainRange(peaks) {
+    peaks.forEach(({ x, z, radius, height, tint = 0x87939a, snow = true, phase = 0 }) => {
+      // Mantiene las cumbres fuera de la cámara al acercarse a los lagos.
+      const mountainX = Math.abs(x) >= 65 ? x + Math.sign(x) * 32 : x;
+      const mountainZ = z < -60 ? z - 28 : z > 80 ? z + 28 : z;
+      const mountain = new THREE.Group(); mountain.position.set(mountainX, 0, mountainZ); world.add(mountain);
+      const material = new THREE.MeshStandardMaterial({ color: tint, map: rockTexture, emissive: 0x26333b, emissiveIntensity: 0.35, roughness: 1, flatShading: true });
+      const peak = addMesh(new THREE.ConeGeometry(radius, height, 7, 2), material, mountain, false);
+      peak.position.y = height * 0.5 - 0.05; peak.rotation.y = phase; addTreeOutline(peak);
+      if (snow && height > 24) {
+        const cap = addMesh(new THREE.ConeGeometry(radius * 0.34, height * 0.24, 7, 1), mat(0xc5c8b8), mountain, false);
+        cap.position.y = height * 0.83; cap.rotation.y = phase + 0.18;
+      }
+      addCircleCollider(mountainX, mountainZ, radius * 0.72);
+    });
   }
 
   function makeTree(x, z, scale = 1) {
@@ -555,6 +757,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
 
   function dig() {
     if (won) return;
+    if (updateWaterMode(performance.now())) { toggleDive(); return; }
     onSound('dig');
     const target = nearestInteractive();
     if (!target || target.distance > 2.7) {
@@ -587,8 +790,10 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
   }
 
   function reset() {
-    player.position.set(0, 0, 0);
+    player.position.copy(spawnSpot);
     releaseMovement();
+    activeLake = null; diving = false; swimBlend = 0; diveBlend = 0; diveUntil = 0;
+    notifyWaterState();
     keysFound.fill(false); won = false;
     markers.forEach(m => {
       m.group.visible = m.kind !== 'chest';
@@ -619,19 +824,47 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
 
   makeGround();
   makeVillageFloor();
-  makeFountain(0, -4.25);
-  [[-6.4, -1.4], [6.4, -1.4], [-5.2, 6.1], [5.2, 6.1], [-2.1, -10], [2.1, -10]].forEach((p, i) => makeLamp(...p, i * 0.86));
-  [[-18, -4.8], [18, -4.8], [-24, 3], [24, 3], [-3.4, -19], [3.4, -25], [-3.4, 18], [3.4, 31]].forEach((p, i) => makeLamp(...p, i * 1.31 + 0.4));
-  makeHouse(-12, -10, 0xb7a58c, 0x66586d, 0.65, 0.92);
-  makeHouse(12, -10, 0x9faea7, 0x4d6178, -0.65, 1);
-  makeHouse(-13, 5.5, 0x929fa7, 0x69516b, -2.35, 0.94);
-  makeHouse(13, 6, 0xc0a78f, 0x795957, 2.35, 0.9);
-  makeHouse(-8, -17, 0x9eaa9c, 0x516b78, Math.PI / 2, 1.04);
-  makeHouse(-29.25, -1, 0xb3a58c, 0x6c5f70, Math.PI / 2, 1.02);
-  makeHouse(29.25, -1, 0x9cad9f, 0x516679, -Math.PI / 2, 1);
-  makeHouse(0, -32.25, 0xa1aa9b, 0x6c6578, Math.PI, 1.04);
-  makeHouse(0, 42.25, 0xc0a78f, 0x795957, 0, 1.05);
-  [[-18, -8, 0.95], [18, -8, 1], [-18, 9, 0.92], [18, 9, 1], [-8, 20, 0.9], [8, 20, 0.95], [-8, -25, 0.95], [8, -25, 0.9], [-8, 31, 1], [8, 31, 0.95]].forEach(p => makeTree(...p));
+  makeFountain(0, -1);
+  Array.from({ length: 8 }, (_, i) => {
+    const angle = i * Math.PI / 4;
+    makeLamp(Math.cos(angle) * 7.1, -1 + Math.sin(angle) * 7.1, i * 0.82, 0.78);
+  });
+  [[-3.5, -22], [3.5, -34], [-3.5, 21], [3.5, 39], [-22, -5], [-33, 3], [22, -5], [33, 3]].forEach((p, i) => makeLamp(...p, i * 1.1 + 0.3, 0.92));
+  makeHouse(-22, -11, 0xb7a58c, 0x66586d, 0.65, 0.92);
+  makeHouse(22, -11, 0x9faea7, 0x4d6178, -0.65, 1);
+  makeHouse(-22, 9, 0x929fa7, 0x69516b, -2.35, 0.94);
+  makeHouse(22, 9, 0xc0a78f, 0x795957, 2.35, 0.9);
+  makeHouse(-39, -11, 0x9eaa9c, 0x516b78, Math.PI / 2, 1.04);
+  makeHouse(39, -11, 0xb3a58c, 0x6c5f70, -Math.PI / 2, 1.02);
+  makeHouse(-8, -39, 0x9cad9f, 0x516679, Math.PI, 1);
+  makeHouse(8, -39, 0xa1aa9b, 0x6c6578, Math.PI, 1.04);
+  makeHouse(-8, 43, 0xc0a78f, 0x795957, 0, 1.05);
+  makeHouse(8, 43, 0xb7a58c, 0x66586d, 0, 0.96);
+  makeHouse(-31, 20, 0x9faea7, 0x4d6178, -0.3, 0.92);
+  makeHouse(31, 20, 0xc0a78f, 0x795957, 0.3, 0.94);
+  lakeZones.forEach(lake => makeLake(lake));
+  makeMountainRange([
+    { x: -58, z: -64, radius: 15, height: 31, tint: 0x77858f, phase: 0.2 },
+    { x: -40, z: -68, radius: 18, height: 38, tint: 0x8c989b, phase: 0.7 },
+    { x: -20, z: -66, radius: 14, height: 29, tint: 0x71818c, phase: 0.4 },
+    { x: 0, z: -69, radius: 19, height: 42, tint: 0x899398, phase: 0.1 },
+    { x: 22, z: -66, radius: 15, height: 32, tint: 0x75858b, phase: 0.8 },
+    { x: 43, z: -68, radius: 18, height: 39, tint: 0x919b98, phase: 0.3 },
+    { x: 62, z: -64, radius: 14, height: 30, tint: 0x73828e, phase: 0.6 },
+    { x: -68, z: -34, radius: 17, height: 34, tint: 0x859195, phase: 0.5 },
+    { x: -70, z: 1, radius: 19, height: 39, tint: 0x74838c, phase: 0.9 },
+    { x: -67, z: 39, radius: 16, height: 31, tint: 0x8a9691, phase: 0.1 },
+    { x: 68, z: -34, radius: 17, height: 35, tint: 0x8b9698, phase: 0.7 },
+    { x: 70, z: 1, radius: 19, height: 40, tint: 0x74838c, phase: 0.2 },
+    { x: 67, z: 39, radius: 16, height: 32, tint: 0x879295, phase: 0.4 },
+    { x: -55, z: 89, radius: 16, height: 31, tint: 0x74838c, phase: 0.4 },
+    { x: -34, z: 93, radius: 18, height: 38, tint: 0x8a9691, phase: 0.8 },
+    { x: -12, z: 96, radius: 14, height: 30, tint: 0x77858f, phase: 0.2 },
+    { x: 11, z: 96, radius: 18, height: 41, tint: 0x919b98, phase: 0.6 },
+    { x: 33, z: 93, radius: 16, height: 34, tint: 0x73828e, phase: 0.3 },
+    { x: 54, z: 89, radius: 17, height: 37, tint: 0x879295, phase: 0.9 }
+  ]);
+  [[-13, -20, 0.95], [13, -20, 1], [-13, 18, 0.92], [13, 18, 1], [-34, -20, 0.95], [34, -20, 1], [-34, 17, 0.92], [34, 17, 1], [-8, -26, 0.9], [8, -26, 0.95], [-8, 27, 0.9], [8, 27, 0.95], [-55, -13, 0.92], [55, -13, 0.96], [-12, 61, 0.9], [12, 61, 0.95]].forEach(p => makeTree(...p));
   makeFireflies();
   makeFlowers();
   makeChest();
@@ -659,37 +892,47 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
   function animate(now = 0) {
     requestAnimationFrame(animate);
     const dt = Math.min((now - lastTime) / 1000 || 0, 0.2); lastTime = now;
+    updateWaterMode(now);
     const movement = directionVector();
     const movementStrength = Math.min(1, movement.length());
     const moving = movementStrength > 0.05;
     const direction = moving ? movement.clone().normalize() : movement;
     if (moving && !won) {
-      const speed = 3.7;
+      const speed = activeLake ? (diving ? 1.65 : 2.45) : 3.7;
       movePlayerBy(direction.x * speed * dt * movementStrength, direction.z * speed * dt * movementStrength);
       player.rotation.y = Math.atan2(direction.x, direction.z);
       walkBlend = Math.min(1, walkBlend + dt * 7);
     } else walkBlend = Math.max(0, walkBlend - dt * 7);
-    if (moving && !won) {
+    updateWaterMode(now);
+    if (moving && !won && !activeLake) {
       stepClock += dt;
       if (stepClock >= 0.4) { stepClock -= 0.4; onSound('step'); }
     } else stepClock = 0;
-    // Recicla las piezas del césped para mantener el campo continuo al explorar.
-    for (const tile of movingTiles) {
-      if (tile.position.x - player.position.x > 60) tile.position.x -= 120;
-      if (tile.position.x - player.position.x < -60) tile.position.x += 120;
-      if (tile.position.z - player.position.z > 60) tile.position.z -= 120;
-      if (tile.position.z - player.position.z < -60) tile.position.z += 120;
+    // Recicla bloques exactos y rehace su patrón para que las huellas no se repitan ni invadan los caminos.
+    for (const groundTile of movingTiles) {
+      const tile = groundTile.tile;
+      let recycled = false;
+      if (tile.position.x - player.position.x > 60) { tile.position.x -= 120; recycled = true; }
+      if (tile.position.x - player.position.x < -60) { tile.position.x += 120; recycled = true; }
+      if (tile.position.z - player.position.z > 60) { tile.position.z -= 120; recycled = true; }
+      if (tile.position.z - player.position.z < -60) { tile.position.z += 120; recycled = true; }
+      if (recycled) populateGrass(groundTile);
     }
     grassShader.uniforms.time.value = reduceMotion ? 0 : now * 0.001;
     grassShader.uniforms.playerPosition.value.copy(player.position);
     grassShader.uniforms.playerMovement.value.set(direction.x * walkBlend, direction.z * walkBlend);
     if (mixer) mixer.update(dt);
+    const swimTarget = activeLake ? 1 : 0;
+    swimBlend = reduceMotion ? swimTarget : THREE.MathUtils.damp(swimBlend, swimTarget, 5, dt);
+    const diveTarget = activeLake && diving ? 1 : 0;
+    diveBlend = reduceMotion ? diveTarget : THREE.MathUtils.damp(diveBlend, diveTarget, 8, dt);
     if (playerVisual) {
       const motion = reduceMotion ? 0 : 1;
       const stride = walkBlend * Math.sin(now * 0.018) * motion;
-      playerVisual.position.y = visualBaseY + Math.sin(now * 0.0025) * 0.025 * motion + Math.abs(stride) * 0.2;
+      const swimBob = activeLake ? Math.sin(now * 0.0032) * 0.05 * motion : 0;
+      playerVisual.position.y = visualBaseY + Math.sin(now * 0.0025) * 0.025 * motion + Math.abs(stride) * 0.2 + swimBob - 0.4 * swimBlend - 2.05 * diveBlend;
       playerVisual.rotation.z = -direction.x * walkBlend * 0.15 * motion + Math.sin(now * 0.0018) * 0.012 * motion;
-      playerVisual.rotation.x = direction.z * walkBlend * 0.1 * motion;
+      playerVisual.rotation.x = (direction.z * walkBlend * 0.1 + swimBlend * walkBlend * 0.12) * motion;
       playerVisual.scale.set(visualBaseScale.x * (1 + Math.abs(stride) * 0.025), visualBaseScale.y * (1 - Math.abs(stride) * 0.035), visualBaseScale.z * (1 + Math.abs(stride) * 0.025));
     }
     trees.forEach(({ tree, phase, baseX, baseZ }) => {
@@ -717,6 +960,18 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     fountainDrops.forEach(({ droplet, phase }) => {
       droplet.position.y = 2.19 + (reduceMotion ? 0 : 0.06 * Math.sin(now * 0.0022 + phase));
       droplet.scale.setScalar(reduceMotion ? 1 : 0.94 + 0.08 * Math.sin(now * 0.0022 + phase));
+    });
+    lakes.forEach(lake => lake.ripples.forEach(({ ripple, phase }) => {
+      const pulse = reduceMotion ? 1 : 0.9 + 0.1 * Math.sin(now * 0.0011 + phase);
+      ripple.scale.set(pulse, 0.74 * pulse, 1);
+      ripple.material.opacity = reduceMotion ? 0.18 : 0.13 + 0.1 * pulse;
+    }));
+    diveBubbles.forEach(({ bubble, phase }) => {
+      bubble.visible = Boolean(activeLake) && diveBlend > 0.16;
+      if (!bubble.visible) return;
+      const rise = reduceMotion ? 0.15 : (now * 0.00045 + phase) % 0.55;
+      bubble.position.set(player.position.x + Math.sin(now * 0.001 + phase) * 0.28, activeLake.surfaceY + 0.12 + rise, player.position.z + Math.cos(now * 0.0013 + phase) * 0.22);
+      bubble.material.opacity = 0.42 + 0.3 * (1 - diveBlend);
     });
     flowers.forEach(({ flower, head, phase }) => {
       const sway = reduceMotion ? 0 : Math.sin(now * 0.0017 + phase) * 0.07;
@@ -748,7 +1003,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
 
   return {
     move, dig, reset, setMovementVector,
-    getState: () => ({ x: player.position.x, z: player.position.z, keys: keysFound.filter(Boolean).length, won })
+    getState: () => ({ x: player.position.x, z: player.position.z, keys: keysFound.filter(Boolean).length, won, swimming: Boolean(activeLake), diving, lake: activeLake?.name || '' })
   };
 }
 
