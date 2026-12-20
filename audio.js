@@ -129,6 +129,10 @@ export function createSoundKit({ onChange = () => {} } = {}) {
         playNoise(0.075, 0.035, stepFlip ? 230 : 330, 0, 'lowpass');
         playTone(stepFlip ? 105 : 118, 0.06, 0.024, 'sine');
         break;
+      case 'water-step':
+        playNoise(0.16, 0.065, 1180, 0, 'bandpass');
+        playTone(265, 0.13, 0.028, 'sine', 0, -90);
+        break;
       case 'dig':
         playNoise(0.22, 0.13, 430, 0, 'lowpass');
         playTone(92, 0.16, 0.09, 'triangle', 0, -35);
@@ -153,6 +157,14 @@ export function createSoundKit({ onChange = () => {} } = {}) {
       case 'orient':
         playTone(523.25, 0.12, 0.035, 'triangle');
         playTone(783.99, 0.18, 0.04, 'triangle', 0.09);
+        break;
+      case 'rain-start':
+        playNoise(1.35, 0.048, 920, 0, 'lowpass');
+        playNoise(0.82, 0.022, 2600, 0.08, 'highpass');
+        break;
+      case 'wind-start':
+        playNoise(1.6, 0.075, 460, 0, 'lowpass');
+        playTone(245, 1.25, 0.032, 'sine', 0, -165);
         break;
       case 'splash':
         playNoise(0.28, 0.09, 980, 0, 'bandpass');

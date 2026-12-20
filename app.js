@@ -21,8 +21,22 @@ const movementButtons = [...document.querySelectorAll('[data-direction]')];
 const orientationLock = document.querySelector('#orientation-lock');
 const landscapeButton = document.querySelector('#landscape-button');
 const orientationHelp = document.querySelector('#orientation-help');
+const worldClock = document.querySelector('#world-clock');
+const skyState = document.querySelector('#sky-state');
+const skyIcon = document.querySelector('#sky-icon');
+const weatherState = document.querySelector('#weather-state');
+const saveMenu = document.querySelector('#save-menu');
+const saveStatus = document.querySelector('#save-status');
+const exportSaveButton = document.querySelector('#export-save-button');
+const importSaveButton = document.querySelector('#import-save-button');
+const importSaveFile = document.querySelector('#import-save-file');
+const SAVE_KEY = 'pompompurin-world-save-v1';
+const DEFAULT_NEEDS = Object.freeze({ health: 100, hunger: 100, thirst: 100 });
 
 let world = null;
+let needs = { ...DEFAULT_NEEDS };
+let autosaveInterval = 0;
+let applyingSnapshot = false;
 let statusTimer = null;
 let introTimer = null;
 let introFadeTimer = null;
@@ -59,6 +73,132 @@ function showStatus(message, temporary = true) {
 function setProgress(value) {
   const count = Math.max(0, Math.min(3, Number(value) || 0));
   progress.textContent = `${count} / 3`;
+}
+
+function renderNeeds() {
+  const items = [
+    ['health', 'health-bar', 'health-value', 'Vida'],
+    ['hunger', 'hunger-bar', 'hunger-value', 'Hambre'],
+    ['thirst', 'thirst-bar', 'thirst-value', 'Sed']
+  ];
+  items.forEach(([key, barId, valueId, label]) => {
+    const value = Math.max(0, Math.min(100, Number.isFinite(Number(needs[key])) ? Number(needs[key]) : 100));
+    const bar = document.getElementById(barId);
+    const output = document.getElementById(valueId);
+    if (bar) { bar.value = value; bar.setAttribute('aria-label', `${label}: ${value} de 100`); }
+    if (output) output.textContent = String(Math.round(value));
+  });
+}
+
+function updateEnvironment(state = {}) {
+  if (worldClock && state.clock) worldClock.textContent = state.clock;
+  if (skyState && state.sky) skyState.textContent = state.sky;
+  if (skyIcon) skyIcon.textContent = state.sky === 'Noche' ? '☾' : state.sky === 'Amanecer' ? '◒' : state.sky === 'Atardecer' ? '◐' : '☼';
+  if (weatherState && state.weather) {
+    weatherState.textContent = state.weather;
+    weatherState.classList.toggle('is-rain', state.weatherType === 'rain');
+    weatherState.classList.toggle('is-tornado', state.weatherType === 'tornado');
+  }
+}
+
+function currentSnapshot() {
+  if (!world?.getState) return null;
+  return { format: 'pompompurin-save', version: 1, savedAt: new Date().toISOString(), world: world.getState(), needs: { ...needs } };
+}
+
+function saveLocally() {
+  const snapshot = currentSnapshot();
+  if (!snapshot) return false;
+  try {
+    window.localStorage.setItem(SAVE_KEY, JSON.stringify(snapshot));
+    if (saveStatus) saveStatus.textContent = 'Guardado local · actualizado ahora.';
+    return true;
+  } catch (_) {
+    if (saveStatus) saveStatus.textContent = 'El navegador no permite guardar aquí; descarga una copia.';
+    return false;
+  }
+}
+
+function isSupportedSnapshot(snapshot) {
+  return Boolean(snapshot && snapshot.format === 'pompompurin-save' && snapshot.version === 1
+    && snapshot.world && snapshot.world.version === 1
+    && Number.isFinite(Number(snapshot.world.x)) && Number.isFinite(Number(snapshot.world.z))
+    && Array.isArray(snapshot.world.keysFound) && snapshot.world.keysFound.length === 3);
+}
+
+function applySnapshot(snapshot, notify = true) {
+  if (!isSupportedSnapshot(snapshot) || !world?.restoreState) return false;
+  const savedNeeds = snapshot.needs || {};
+  const restoredNeeds = {
+    health: Math.max(0, Math.min(100, Number.isFinite(Number(savedNeeds.health)) ? Number(savedNeeds.health) : 100)),
+    hunger: Math.max(0, Math.min(100, Number.isFinite(Number(savedNeeds.hunger)) ? Number(savedNeeds.hunger) : 100)),
+    thirst: Math.max(0, Math.min(100, Number.isFinite(Number(savedNeeds.thirst)) ? Number(savedNeeds.thirst) : 100))
+  };
+  applyingSnapshot = true;
+  let restored = false;
+  try { restored = world.restoreState(snapshot.world); }
+  finally { applyingSnapshot = false; }
+  if (!restored) return false;
+  needs = restoredNeeds;
+  renderNeeds();
+  setProgress(world.getState().keys);
+  if (world.getState().won) openVictory();
+  if (notify) showStatus('Partida restaurada en el punto guardado.');
+  if (saveStatus) saveStatus.textContent = 'Partida local restaurada.';
+  return true;
+}
+
+function restoreLocalSave() {
+  let raw = null;
+  try { raw = window.localStorage.getItem(SAVE_KEY); }
+  catch (_) {
+    if (saveStatus) saveStatus.textContent = 'El navegador no permite leer el guardado local.';
+    return false;
+  }
+  if (!raw) return false;
+  try {
+    if (applySnapshot(JSON.parse(raw), false)) {
+      saveLocally();
+      if (saveStatus) saveStatus.textContent = 'Partida local restaurada y autoguardado activo.';
+      return true;
+    }
+  } catch (_) { /* Se informa abajo y la partida nueva queda disponible. */ }
+  if (saveStatus) saveStatus.textContent = 'El guardado local no es compatible; puedes importar una copia JSON.';
+  showStatus('No se pudo restaurar el guardado local.');
+  return false;
+}
+
+async function importSelectedSave() {
+  const file = importSaveFile?.files?.[0];
+  if (!file) return;
+  try {
+    const snapshot = JSON.parse(await file.text());
+    if (!isSupportedSnapshot(snapshot) || !applySnapshot(snapshot)) {
+      throw new Error('Esta copia no es compatible o su ubicación está bloqueada.');
+    }
+    saveLocally();
+    if (saveStatus) saveStatus.textContent = 'Copia importada y guardada en este navegador.';
+    if (saveMenu) saveMenu.open = false;
+  } catch (_) {
+    if (saveStatus) saveStatus.textContent = 'No se pudo importar. Selecciona una copia JSON válida.';
+    showStatus('La copia no es válida o no se pudo restaurar.');
+  } finally {
+    importSaveFile.value = '';
+  }
+}
+
+function downloadSnapshot() {
+  const snapshot = currentSnapshot();
+  if (!snapshot) return;
+  saveLocally();
+  const blob = new Blob([JSON.stringify(snapshot, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url; link.download = `pompompurin-partida-${new Date().toISOString().slice(0, 10)}.json`;
+  document.body.append(link); link.click(); link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  if (saveStatus) saveStatus.textContent = 'Copia de seguridad descargada.';
+  showStatus('Descargaste una copia de tu partida.');
 }
 
 function updateWaterControls(state = {}) {
@@ -204,10 +344,11 @@ function bootWorld() {
   try {
     world = initWorld({
       onStatus: message => showStatus(message),
-      onProgress: setProgress,
-      onWin: openVictory,
+      onProgress: value => { setProgress(value); if (world && !applyingSnapshot) saveLocally(); },
+      onWin: () => { openVictory(); saveLocally(); },
       onSound: name => soundKit.play(name),
       onWaterState: updateWaterControls,
+      onEnvironment: updateEnvironment,
       onReady: () => {
         status.textContent = 'Explora la aldea y busca tres llaves';
         status.classList.add('visible');
@@ -216,10 +357,14 @@ function bootWorld() {
         showIntroBriefly();
       }
     });
-    if (!world || typeof world.move !== 'function' || typeof world.dig !== 'function' || typeof world.setMovementVector !== 'function') {
+    if (!world || typeof world.move !== 'function' || typeof world.dig !== 'function' || typeof world.setMovementVector !== 'function' || typeof world.getState !== 'function' || typeof world.restoreState !== 'function') {
       throw new Error('La interfaz del mundo no está disponible.');
     }
     window.pompompurin = world;
+    renderNeeds();
+    if (!restoreLocalSave()) saveLocally();
+    window.clearInterval(autosaveInterval);
+    autosaveInterval = window.setInterval(saveLocally, 1000);
   } catch (reason) {
     world = null;
     error.hidden = false;
@@ -320,15 +465,22 @@ window.addEventListener('orientationchange', () => window.setTimeout(updateOrien
 coarsePointerQuery.addEventListener?.('change', updateOrientationLock);
 hoverNoneQuery.addEventListener?.('change', updateOrientationLock);
 digButton.addEventListener('click', dig);
+exportSaveButton?.addEventListener('click', downloadSnapshot);
+importSaveButton?.addEventListener('click', () => importSaveFile?.click());
+importSaveFile?.addEventListener('change', importSelectedSave);
 window.addEventListener('blur', stopAllMovement);
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) stopAllMovement();
+  if (document.hidden) { stopAllMovement(); saveLocally(); }
 });
+window.addEventListener('pagehide', saveLocally);
 
 function closeAndRestart() {
   closeVictory();
   soundKit.play('reset');
+  needs = { ...DEFAULT_NEEDS };
+  renderNeeds();
   world?.reset();
+  saveLocally();
   showIntroBriefly();
   showStatus('La aventura comienza de nuevo');
 }

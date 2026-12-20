@@ -44,6 +44,32 @@ h1 { color: #fff3d7; font-family: Georgia, "Times New Roman", serif; font-size: 
 .key-counter { gap: 8px; font-weight: 750; }
 .key-icon { color: var(--gold); font-size: 1.2rem; }
 .counter-label { color: #d7cfbc; font-size: .78rem; font-weight: 500; }
+.save-menu { position: relative; pointer-events: auto; }
+.save-menu > summary { display: grid; place-items: center; min-height: 46px; padding: 0 14px; border: 1px solid rgba(240, 229, 203, .42); border-radius: 999px; background: rgba(25, 34, 54, .82); box-shadow: 0 8px 24px rgba(4, 9, 23, .2); color: #fff4dd; font-size: .78rem; font-weight: 700; list-style: none; cursor: pointer; backdrop-filter: blur(12px); }
+.save-menu > summary::-webkit-details-marker { display: none; }
+.save-menu[open] > summary { border-color: rgba(241, 198, 111, .72); }
+.save-menu-panel { position: absolute; top: calc(100% + 9px); right: 0; display: grid; gap: 8px; width: min(252px, calc(100vw - 32px)); padding: 13px; border: 1px solid rgba(243, 232, 202, .68); border-radius: 14px 5px 14px 5px; background: rgba(248, 241, 223, .97); box-shadow: var(--shadow); color: #344557; white-space: normal; }
+.save-menu-panel p { color: #52645e; font-size: .7rem; font-weight: 700; }
+.save-menu-panel button { min-height: 36px; padding: 7px 10px; border: 1px solid rgba(66, 93, 108, .24); border-radius: 8px; background: #fffaf0; color: #344e5d; font-size: .75rem; font-weight: 700; cursor: pointer; text-align: left; }
+.save-menu-panel button:hover { background: #efe2c4; }
+.save-menu-panel small { color: #677082; font-size: .64rem; line-height: 1.4; }
+.needs-panel { position: absolute; top: max(82px, calc(env(safe-area-inset-top) + 70px)); right: max(24px, env(safe-area-inset-right)); width: 210px; padding: 12px 14px 11px; border: 1px solid rgba(240, 229, 203, .4); border-radius: 6px 17px 7px 17px; background: rgba(24, 35, 53, .77); box-shadow: 0 10px 28px rgba(4, 9, 23, .24); color: #fff4dd; backdrop-filter: blur(11px); }
+.environment-line { display: flex; align-items: center; gap: 8px; padding-bottom: 9px; border-bottom: 1px solid rgba(245, 233, 205, .2); }
+.sky-icon { color: #f1c66f; font-size: 1.2rem; line-height: 1; }
+.clock-copy { display: grid; gap: 1px; min-width: 0; }
+.clock-copy strong { color: #fff4dd; font-size: .9rem; line-height: 1; font-variant-numeric: tabular-nums; }
+.clock-copy span { color: #d4d4c6; font-size: .59rem; }
+.weather-pill { margin-left: auto; padding: 4px 7px; border: 1px solid rgba(240, 229, 203, .24); border-radius: 999px; background: rgba(255, 255, 255, .08); color: #f5ead2; font-size: .59rem; white-space: nowrap; }
+.weather-pill.is-rain { background: rgba(102, 147, 177, .38); }
+.weather-pill.is-tornado { background: rgba(157, 131, 99, .42); }
+.need-row { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 2px 8px; margin-top: 8px; color: #efe9d9; font-size: .65rem; }
+.need-row > span { color: #d7cfbc; font-variant-numeric: tabular-nums; }
+.need-bar { grid-column: 1 / -1; width: 100%; height: 6px; overflow: hidden; appearance: none; border: 0; border-radius: 999px; background: rgba(255, 255, 255, .18); }
+.need-bar::-webkit-progress-bar { border-radius: 999px; background: rgba(255, 255, 255, .18); }
+.need-bar::-webkit-progress-value { border-radius: 999px; background: #9fc995; }
+.need-bar::-moz-progress-bar { border-radius: 999px; background: #9fc995; }
+.need-bar.hunger::-webkit-progress-value, .need-bar.hunger::-moz-progress-bar { background: #e4bb70; }
+.need-bar.thirst::-webkit-progress-value, .need-bar.thirst::-moz-progress-bar { background: #83bfd0; }
 .guide-card { left: max(24px, env(safe-area-inset-left)); bottom: max(25px, env(safe-area-inset-bottom)); width: min(300px, calc(100% - 48px)); padding: 17px 19px; border: 1px solid rgba(243, 232, 202, .63); border-radius: 5px 18px 6px 18px; background: linear-gradient(135deg, rgba(250, 243, 225, .96), rgba(235, 225, 202, .91)); box-shadow: var(--shadow); backdrop-filter: blur(13px); opacity: 1; transform: translateY(0); filter: blur(0); transition: opacity 1.15s ease, transform 1.15s ease, filter 1.15s ease; }
 .guide-card.is-fading { opacity: 0; transform: translateY(10px); filter: blur(5px); -webkit-mask-image: linear-gradient(180deg, #000 0%, rgba(0, 0, 0, .62) 45%, transparent 100%); mask-image: linear-gradient(180deg, #000 0%, rgba(0, 0, 0, .62) 45%, transparent 100%); pointer-events: none; }
 .guide-title { margin-bottom: 6px; color: #304056; font-family: Georgia, "Times New Roman", serif; font-size: 1.1rem; }
@@ -92,8 +118,13 @@ h1 { color: #fff3d7; font-family: Georgia, "Times New Roman", serif; font-size: 
   .eyebrow { font-size: .55rem; letter-spacing: .13em; }
   .top-actions { gap: 6px; }
   .sound-toggle, .key-counter { min-height: 40px; gap: 5px; padding: 0 10px; font-size: .76rem; }
+  .save-menu > summary { min-height: 40px; padding: 0 10px; font-size: .72rem; }
   .sound-toggle span:nth-child(2) { display: none; }
   .counter-label { font-size: .68rem; }
+  .needs-panel { top: max(66px, calc(env(safe-area-inset-top) + 56px)); right: max(12px, env(safe-area-inset-right)); width: 174px; padding: 9px 10px; }
+  .environment-line { gap: 6px; padding-bottom: 7px; }
+  .need-row { margin-top: 6px; font-size: .61rem; }
+  .save-menu-panel { right: 0; }
   .guide-card { top: max(98px, calc(env(safe-area-inset-top) + 88px)); bottom: auto; width: min(235px, calc(100% - 32px)); padding: 11px 13px; }
   .guide-title { font-size: .98rem; }
   .guide-card > p:not(.guide-title) { font-size: .7rem; }
@@ -119,6 +150,11 @@ html:not(.touch-layout) .touch-controls { display: none; }
   h1 { font-size: clamp(1.35rem, 4.5vw, 2.25rem); }
   .brand-lockup .eyebrow { margin-bottom: 4px; font-size: .49rem; }
   .sound-toggle, .key-counter { min-height: 36px; padding: 0 11px; font-size: .72rem; }
+  .save-menu > summary { min-height: 36px; padding: 0 10px; font-size: .68rem; }
+  .needs-panel { top: max(58px, calc(env(safe-area-inset-top) + 48px)); right: max(14px, env(safe-area-inset-right)); width: 166px; padding: 7px 9px; }
+  .environment-line { padding-bottom: 5px; }
+  .need-row { margin-top: 4px; font-size: .58rem; }
+  .need-bar { height: 5px; }
   .guide-card { left: max(14px, env(safe-area-inset-left)); bottom: max(10px, env(safe-area-inset-bottom)); width: min(214px, 29vw); padding: 10px 12px; }
   .guide-title { margin-bottom: 3px; font-size: .94rem; }
   .guide-card > p:not(.guide-title) { font-size: .67rem; }

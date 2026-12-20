@@ -6,17 +6,20 @@ import { GLTFLoader } from './GLTFLoader.js';
  * El módulo no crea HTML: dibuja únicamente en el canvas #world y expone
  * el pequeño contrato que consume la interfaz de la página.
  */
-export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = () => {}, onReady = () => {}, onSound = () => {}, onWaterState = () => {} } = {}) {
+export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = () => {}, onReady = () => {}, onSound = () => {}, onWaterState = () => {}, onEnvironment = () => {} } = {}) {
   const canvas = document.querySelector('#world');
   if (!canvas) return { move() {}, dig() {}, reset() {} };
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x18233c);
   scene.fog = new THREE.Fog(0x18233c, 78, 176);
+  const skyStops = [0xc6a58c, 0xb7d7cd, 0xe0aa82, 0x18233c, 0xc6a58c].map(color => new THREE.Color(color));
+  const fogStops = [0x63758a, 0xa7c4bb, 0xa77863, 0x18233c, 0x63758a].map(color => new THREE.Color(color));
 
-  const camera = new THREE.OrthographicCamera(-8, 8, 6, -6, 0.1, 260);
+  const camera = new THREE.OrthographicCamera(-8, 8, 6, -6, 0.1, 900);
   camera.position.set(10, 12, 12);
   camera.lookAt(0, 0, 0);
+  let cameraHeight = 12;
 
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.7));
@@ -51,6 +54,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
   let mixer;
   let modelReady = false;
   let won = false;
+  let chestOpened = false;
   let lastTime = 0;
   let walkBlend = 0;
   let visualBaseY = 0;
@@ -58,6 +62,12 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
   const analogMove = new THREE.Vector2();
   const colliders = [];
   const PLAYER_RADIUS = 0.52;
+  const ROAD_WIDTH = 5.4;
+  const DAY_CYCLE_SECONDS = 480;
+  let worldTimeSeconds = 48;
+  let currentDaylight = 0.5;
+  let nextEnvironmentNotice = 0;
+  let weather = { type: 'clear', nextAt: 122, until: 0, x: 0, z: 0, seed: 0 };
   const keysFound = [false, false, false];
   const keySpots = [
     new THREE.Vector3(-4.5, 0, -2.8),
@@ -66,14 +76,34 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
   ];
   const chestSpot = new THREE.Vector3(0, 0, 8.6);
   const lakeZones = [
-    { x: -47, z: -1, rx: 8.2, rz: 6.2, name: 'Laguna oeste' },
-    { x: 47, z: -1, rx: 8.2, rz: 6.2, name: 'Laguna este' },
-    { x: 0, z: 57, rx: 9.6, rz: 7, name: 'Lago del sur' }
+    { x: -88, z: -20, rx: 14, rz: 10.5, name: 'Laguna oeste' },
+    { x: 88, z: -20, rx: 14, rz: 10.5, name: 'Laguna este' },
+    { x: 47, z: 126, rx: 18, rz: 13.5, name: 'Lago del sur' }
   ];
+  const roadSegments = [];
+  const addRoadSegment = (x, z, width, depth) => roadSegments.push({ x, z, width, depth });
+  const townXRoads = [-72, -36, 0, 36, 72];
+  const townZRoads = [-70, -36, -1, 34, 69, 104];
+  townXRoads.forEach(x => {
+    if (x === 0) {
+      addRoadSegment(x, -48, ROAD_WIDTH, 64);
+      addRoadSegment(x, 57, ROAD_WIDTH, 84);
+    } else addRoadSegment(x, 16, ROAD_WIDTH, 192);
+  });
+  townZRoads.forEach(z => {
+    if (z === -1) {
+      addRoadSegment(-59, z, 88, ROAD_WIDTH);
+      addRoadSegment(59, z, 88, ROAD_WIDTH);
+    } else addRoadSegment(0, z, 208, ROAD_WIDTH);
+  });
   const markers = [];
   const movingTiles = [];
   const lakes = [];
   const diveBubbles = [];
+  const footRipples = [];
+  const rainDrops = [];
+  const tornadoBits = [];
+  const villagers = [];
   const trees = [];
   const lanterns = [];
   const fireflies = [];
@@ -318,6 +348,10 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     });
   }
 
+  function isOnRoad(x, z) {
+    return roadSegments.some(road => Math.abs(x - road.x) <= road.width * 0.5 && Math.abs(z - road.z) <= road.depth * 0.5);
+  }
+
   function populateGrass({ tile, grass }) {
     const dummy = new THREE.Object3D();
     const tileX = Math.round(tile.position.x / 24);
@@ -330,10 +364,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
       const x = tile.position.x + localX;
       const z = tile.position.z + localZ;
       const inPlaza = Math.hypot(x, z + 1) < 16.1;
-      const onSouthRoad = Math.abs(x) < 2.75 && z > 14.2 && z < 49.8;
-      const onNorthRoad = Math.abs(x) < 2.75 && z > -43 && z < -16.2;
-      const onSideRoad = Math.abs(z + 1) < 2.75 && Math.abs(x) > 14.2 && Math.abs(x) < 37.6;
-      const onPath = inPlaza || onSouthRoad || onNorthRoad || onSideRoad || isNearLake(x, z);
+      const onPath = inPlaza || isOnRoad(x, z) || isNearLake(x, z);
       const angle = i * 2.39996 + hash(seed + 13) * 0.7;
       const size = onPath ? 0 : 0.38 + hash(seed + 15) * 0.38;
       dummy.position.set(localX, 0, localZ);
@@ -348,8 +379,11 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
 
   function makeGround() {
     const grassGeometry = makeGrassGeometry();
-    for (let gx = -2; gx <= 2; gx += 1) {
-      for (let gz = -2; gz <= 2; gz += 1) {
+    const distantGround = addMesh(new THREE.PlaneGeometry(4000, 4000), mat(0x77836b), world, false);
+    distantGround.rotation.x = -Math.PI / 2;
+    distantGround.position.y = -0.18;
+    for (let gx = -3; gx <= 3; gx += 1) {
+      for (let gz = -3; gz <= 3; gz += 1) {
         const tile = addMesh(new THREE.PlaneGeometry(24, 24), grassMat, world, false);
         tile.rotation.x = -Math.PI / 2;
         tile.position.set(gx * 24, -0.08, gz * 24);
@@ -396,11 +430,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
       road.rotation.x = -Math.PI / 2;
       road.position.set(x, -0.015, z);
     };
-    // Calles con una ligera elevación separan materiales y guían hacia los lagos.
-    makeRoad(0, 32.1, 4.4, 33.4);
-    makeRoad(0, -29.7, 4.4, 26.6);
-    makeRoad(26.5, -1, 22.2, 4.4);
-    makeRoad(-26.5, -1, 22.2, 4.4);
+    roadSegments.forEach(({ x, z, width, depth }) => makeRoad(x, z, width, depth));
   }
 
   function makeFountain(x, z) {
@@ -463,6 +493,109 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     return house;
   }
 
+  function makeVillageHomes() {
+    const palette = [
+      [0xb7a58c, 0x66586d], [0x9faea7, 0x4d6178], [0x929fa7, 0x69516b],
+      [0xc0a78f, 0x795957], [0x9eaa9c, 0x516b78], [0xa1aa9b, 0x6c6578]
+    ];
+    let index = 0;
+    for (let row = 0; row < townZRoads.length - 1; row += 1) {
+      const z = (townZRoads[row] + townZRoads[row + 1]) * 0.5;
+      for (let column = 0; column < townXRoads.length - 1; column += 1) {
+        const left = townXRoads[column];
+        const right = townXRoads[column + 1];
+        const lots = [
+          { x: left + 8, rotation: -Math.PI / 2 },
+          { x: right - 8, rotation: Math.PI / 2 }
+        ];
+        lots.forEach(lot => {
+          if (Math.hypot(lot.x, z + 1) < 25 || isNearLake(lot.x, z)) return;
+          const [wall, roof] = palette[index % palette.length];
+          const scale = 0.87 + (index % 4) * 0.045;
+          makeHouse(lot.x, z, wall, roof, lot.rotation, scale);
+          index += 1;
+        });
+      }
+    }
+  }
+
+  function makeCar(x, z, color, rotation = 0) {
+    const car = new THREE.Group(); car.position.set(x, 0, z); car.rotation.y = rotation; world.add(car);
+    addHouseCollider(x, z, 1.08, 1.86, rotation);
+    const bodyMaterial = mat(color);
+    const trim = mat(0x39434b);
+    const glass = new THREE.MeshStandardMaterial({ color: 0x9bb4b6, roughness: 0.32, metalness: 0.08, transparent: true, opacity: 0.86 });
+    const body = addMesh(new THREE.BoxGeometry(1.9, 0.52, 3.28), bodyMaterial, car); body.position.y = 0.54; addTreeOutline(body);
+    const bonnet = addMesh(new THREE.BoxGeometry(1.72, 0.22, 0.88), bodyMaterial, car); bonnet.position.set(0, 0.8, 1.03);
+    const cabin = addMesh(new THREE.BoxGeometry(1.36, 0.66, 1.56), glass, car); cabin.position.set(0, 1.07, -0.17); addTreeOutline(cabin);
+    const roof = addMesh(new THREE.BoxGeometry(1.28, 0.12, 1.28), bodyMaterial, car); roof.position.set(0, 1.43, -0.18);
+    const bumperFront = addMesh(new THREE.BoxGeometry(1.96, 0.16, 0.18), trim, car); bumperFront.position.set(0, 0.34, 1.68);
+    const bumperRear = addMesh(new THREE.BoxGeometry(1.96, 0.16, 0.18), trim, car); bumperRear.position.set(0, 0.34, -1.68);
+    [-0.61, 0.61].forEach(wx => {
+      [-1.08, 1.08].forEach(wz => {
+        const wheel = addMesh(new THREE.CylinderGeometry(0.32, 0.32, 0.17, 10), trim, car); wheel.rotation.z = Math.PI / 2; wheel.position.set(wx, 0.34, wz);
+      });
+      const lamp = addMesh(new THREE.BoxGeometry(0.32, 0.16, 0.06), mat(0xffe4a5), car, false); lamp.position.set(wx, 0.67, 1.67);
+    });
+    return car;
+  }
+
+  function makeVillager(x, z, colors, route, phase = 0) {
+    const person = new THREE.Group(); person.position.set(x, 0, z); world.add(person);
+    const body = addMesh(new THREE.SphereGeometry(0.38, 10, 8), mat(colors.body), person); body.scale.set(0.9, 1.14, 0.74); body.position.y = 0.62;
+    const head = addMesh(new THREE.SphereGeometry(0.31, 10, 8), mat(colors.skin), person); head.position.set(0, 1.25, 0.05);
+    const hair = addMesh(new THREE.SphereGeometry(0.3, 9, 6), mat(colors.hair), person); hair.scale.set(1.05, 0.52, 0.92); hair.position.set(0, 1.45, -0.01);
+    const face = new THREE.MeshBasicMaterial({ color: 0x3d3b3c });
+    [-0.105, 0.105].forEach(eyeX => { const eye = addMesh(new THREE.SphereGeometry(0.035, 5, 4), face, person, false); eye.position.set(eyeX, 1.27, 0.32); });
+    const scarf = addMesh(new THREE.BoxGeometry(0.48, 0.12, 0.3), mat(colors.accent), person); scarf.position.set(0, 0.93, 0.04);
+    const lengths = route.points.map((point, i) => {
+      const next = route.points[(i + 1) % route.points.length];
+      return Math.hypot(next[0] - point[0], next[1] - point[1]);
+    });
+    villagers.push({ person, route: route.points, lengths, total: lengths.reduce((sum, length) => sum + length, 0), distance: phase, speed: 0.58 + (phase % 3) * 0.09, phase });
+  }
+
+  function populateVillageLife() {
+    const carSpots = [
+      [-4.1, -25, 0xd5a176, 0], [4.1, 24, 0x718a96, 0],
+      [-40.2, 15, 0xc6b77e, 0], [40.2, -54, 0x927f8d, 0],
+      [-76.2, 50, 0x84977e, 0], [76.2, -50, 0xb77868, 0],
+      [-40.2, 86, 0x8b9eaa, 0], [40.2, 86, 0xd0ad75, 0]
+    ];
+    carSpots.forEach(([x, z, color, rotation]) => makeCar(x, z, color, rotation));
+    const routes = [
+      { points: [[-72, -36], [72, -36], [72, 34], [-72, 34]] },
+      { points: [[-72, 69], [72, 69], [72, 104], [-72, 104]] },
+      { points: [[-72, -70], [72, -70], [72, -36], [-72, -36]] }
+    ];
+    const villagerColors = [
+      { body: 0xc78473, skin: 0xe8bd91, hair: 0x594c49, accent: 0xe6c36f },
+      { body: 0x718c91, skin: 0xdcb18d, hair: 0x473f3d, accent: 0xd9b8a0 },
+      { body: 0x8c9b78, skin: 0xe7c39e, hair: 0x715a48, accent: 0xc5a2ae },
+      { body: 0x9c7b9a, skin: 0xd8aa88, hair: 0x4e4349, accent: 0xe2d0a2 }
+    ];
+    for (let i = 0; i < 9; i += 1) makeVillager(0, 0, villagerColors[i % villagerColors.length], routes[i % routes.length], i * 19.4);
+  }
+
+  function updateVillagers(dt) {
+    villagers.forEach(villager => {
+      villager.distance = (villager.distance + villager.speed * dt) % villager.total;
+      let distance = villager.distance;
+      let segment = 0;
+      while (segment < villager.lengths.length - 1 && distance > villager.lengths[segment]) {
+        distance -= villager.lengths[segment]; segment += 1;
+      }
+      const a = villager.route[segment];
+      const b = villager.route[(segment + 1) % villager.route.length];
+      const length = villager.lengths[segment] || 1;
+      const t = distance / length;
+      const dx = b[0] - a[0]; const dz = b[1] - a[1];
+      villager.person.position.set(a[0] + dx * t, 0, a[1] + dz * t);
+      villager.person.rotation.y = Math.atan2(dx, dz);
+      villager.person.children[0].position.y = 0.62 + (reduceMotion ? 0 : Math.abs(Math.sin(villager.distance * 5 + villager.phase)) * 0.055);
+    });
+  }
+
   function makeFireflies() {
     for (let i = 0; i < 18; i += 1) {
       const material = new THREE.MeshBasicMaterial({ color: i % 3 === 0 ? 0xffdb91 : 0xc2e1bb, transparent: true, opacity: 0.75 });
@@ -508,6 +641,126 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
       bubble.visible = false; diveBubbles.push({ bubble, phase: i * 2.1 });
     }
     return lake;
+  }
+
+  function makeFootRipplePool() {
+    for (let i = 0; i < 10; i += 1) {
+      const material = new THREE.MeshBasicMaterial({ color: 0xd9f4e7, transparent: true, opacity: 0, depthWrite: false });
+      const mesh = addMesh(new THREE.TorusGeometry(0.2, 0.018, 4, 18), material, world, false);
+      mesh.rotation.x = -Math.PI / 2; mesh.visible = false;
+      footRipples.push({ mesh, material, life: 1, duration: 0.58 });
+    }
+  }
+
+  function spawnWaterRipple(direction) {
+    if (!activeLake || diving || !footRipples.length) return;
+    const ripple = footRipples.shift(); footRipples.push(ripple);
+    const sideX = -direction.z * 0.18; const sideZ = direction.x * 0.18;
+    ripple.mesh.position.set(player.position.x + sideX, activeLake.surfaceY + 0.07, player.position.z + sideZ);
+    ripple.mesh.scale.setScalar(0.42); ripple.material.opacity = 0.62; ripple.life = 0; ripple.mesh.visible = true;
+  }
+
+  function makeWeatherVisuals() {
+    const rainGeometry = new THREE.BoxGeometry(0.025, 0.72, 0.025);
+    const rainMaterial = new THREE.MeshBasicMaterial({ color: 0xc7e3ed, transparent: true, opacity: 0.54, depthWrite: false });
+    const rainMesh = new THREE.InstancedMesh(rainGeometry, rainMaterial, 112);
+    rainMesh.frustumCulled = false; rainMesh.visible = false; rainMesh.castShadow = false; world.add(rainMesh);
+    const dummy = new THREE.Object3D();
+    for (let i = 0; i < 112; i += 1) {
+      rainDrops.push({ x: Math.sin(i * 12.3) * 19, y: 2 + ((i * 7.91) % 16), z: Math.cos(i * 9.1) * 19, speed: 10 + (i % 7) * 1.3 });
+      dummy.position.set(rainDrops[i].x, rainDrops[i].y, rainDrops[i].z); dummy.updateMatrix(); rainMesh.setMatrixAt(i, dummy.matrix);
+    }
+    rainMesh.instanceMatrix.needsUpdate = true;
+
+    const group = new THREE.Group(); group.visible = false; world.add(group);
+    const funnelMaterial = new THREE.MeshStandardMaterial({ color: 0xb6a58c, roughness: 1, transparent: true, opacity: 0.2, depthWrite: false, side: THREE.DoubleSide });
+    const funnel = addMesh(new THREE.ConeGeometry(2.6, 12, 12, 1, true), funnelMaterial, group, false); funnel.position.y = 6; funnel.rotation.x = Math.PI;
+    const ringMaterials = [0x988974, 0xc0ad91, 0xa99b86, 0xd0bc9b, 0x9b8d7a, 0xc4b394].map(color => new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.46, depthWrite: false }));
+    const rings = [];
+    [2.35, 2.03, 1.68, 1.34, 0.99, 0.63].forEach((radius, i) => {
+      const ring = addMesh(new THREE.TorusGeometry(radius, 0.055, 5, 18), ringMaterials[i], group, false);
+      ring.rotation.x = Math.PI / 2; ring.position.y = 0.8 + i * 1.72; rings.push(ring);
+    });
+    const bitMaterial = new THREE.MeshBasicMaterial({ color: 0xd9c7a3, transparent: true, opacity: 0.58, depthWrite: false });
+    const bits = new THREE.InstancedMesh(new THREE.SphereGeometry(0.12, 5, 4), bitMaterial, 30);
+    bits.instanceMatrix.setUsage(THREE.DynamicDrawUsage); group.add(bits);
+    tornadoBits.push({ group, rings, bits, material: bitMaterial });
+    return { rainMesh, rainMaterial, tornado: tornadoBits[0] };
+  }
+
+  let weatherVisuals = null;
+
+  function updateEnvironment(dt, now) {
+    worldTimeSeconds += dt;
+    const timeMinutes = (360 + worldTimeSeconds * 3) % 1440;
+    const phase = (worldTimeSeconds % DAY_CYCLE_SECONDS) / DAY_CYCLE_SECONDS;
+    const segment = Math.min(3, Math.floor(phase * 4));
+    const blend = (phase * 4) - segment;
+    const daylight = Math.max(0, Math.sin(phase * Math.PI * 2));
+    currentDaylight = daylight;
+    scene.background.copy(skyStops[segment]).lerp(skyStops[segment + 1], blend);
+    scene.fog.color.copy(fogStops[segment]).lerp(fogStops[segment + 1], blend);
+    ambient.intensity = 0.55 + daylight * 0.88;
+    sun.intensity = 0.34 + daylight * 1.46;
+    sun.color.copy(new THREE.Color(0x9eafd6)).lerp(new THREE.Color(0xffd3a1), daylight * 0.62);
+
+    if (weather.type !== 'clear' && worldTimeSeconds >= weather.until) {
+      const ended = weather.type;
+      weather = { type: 'clear', nextAt: worldTimeSeconds + 82 + Math.random() * 68, until: 0, x: 0, z: 0, seed: weather.seed + 1 };
+      onStatus(ended === 'rain' ? 'La lluvia se ha despejado.' : 'El tornado se aleja de la aldea.');
+    }
+    if (weather.type === 'clear' && worldTimeSeconds >= weather.nextAt) {
+      const type = Math.random() < 0.2 ? 'tornado' : 'rain';
+      const duration = type === 'tornado' ? 16 : 18 + Math.random() * 10;
+      weather = { type, nextAt: 0, until: worldTimeSeconds + duration, x: player.position.x + 23, z: player.position.z - 22, seed: weather.seed + 1 };
+      onSound(type === 'tornado' ? 'wind-start' : 'rain-start');
+      onStatus(type === 'tornado' ? '¡Se acerca un tornado por el borde del pueblo!' : 'Una lluvia suave cae sobre la aldea.');
+    }
+
+    if (weatherVisuals) {
+      const isRain = weather.type === 'rain';
+      const isTornado = weather.type === 'tornado';
+      weatherVisuals.rainMesh.visible = isRain;
+      weatherVisuals.tornado.group.visible = isTornado;
+      if (isRain) {
+        const dummy = new THREE.Object3D();
+        rainDrops.forEach((drop, i) => {
+          if (!reduceMotion) drop.y -= drop.speed * dt;
+          if (drop.y < -1) { drop.y = 16 + (i % 5); drop.x = Math.sin(now * 0.0002 + i * 1.7) * 19; drop.z = Math.cos(now * 0.00017 + i * 1.2) * 19; }
+          dummy.position.set(player.position.x + drop.x, drop.y, player.position.z + drop.z);
+          dummy.rotation.z = reduceMotion ? 0 : -0.1;
+          dummy.updateMatrix(); weatherVisuals.rainMesh.setMatrixAt(i, dummy.matrix);
+        });
+        weatherVisuals.rainMesh.instanceMatrix.needsUpdate = true;
+      }
+      if (isTornado) {
+        const elapsed = weather.until - worldTimeSeconds;
+        const tornado = weatherVisuals.tornado;
+        tornado.group.position.set(weather.x + Math.sin(elapsed * 0.32) * 7, 0, weather.z + Math.cos(elapsed * 0.22) * 4);
+        if (!reduceMotion) tornado.group.rotation.y += dt * 1.5;
+        tornado.rings.forEach((ring, i) => { ring.rotation.z = reduceMotion ? 0 : now * 0.0008 * (i % 2 ? -1 : 1); });
+        const dummy = new THREE.Object3D();
+        for (let i = 0; i < 30; i += 1) {
+          const t = (i / 30 + now * 0.00028) % 1;
+          const y = 0.55 + t * 10.6;
+          const radius = 2.4 * (1 - t) + 0.18;
+          const angle = t * Math.PI * 14 + i * 2.4;
+          dummy.position.set(Math.cos(angle) * radius, y, Math.sin(angle) * radius);
+          dummy.scale.setScalar(0.65 + (i % 4) * 0.16); dummy.updateMatrix(); tornado.bits.setMatrixAt(i, dummy.matrix);
+        }
+        tornado.bits.instanceMatrix.needsUpdate = true;
+      }
+    }
+
+    if (now >= nextEnvironmentNotice) {
+      const hours = Math.floor(timeMinutes / 60);
+      const minutes = Math.floor(timeMinutes % 60);
+      const clock = `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;
+      const sky = hours >= 6 && hours < 18 ? (daylight < 0.28 ? (hours < 12 ? 'Amanecer' : 'Atardecer') : 'Día') : 'Noche';
+      const weatherLabel = weather.type === 'rain' ? 'Lluvia' : weather.type === 'tornado' ? 'Tornado' : 'Despejado';
+      onEnvironment({ clock, sky, weather: weatherLabel, weatherType: weather.type, daylight, worldTimeSeconds });
+      nextEnvironmentNotice = now + 1000;
+    }
   }
 
   function findLakeAt(x, z) {
@@ -562,10 +815,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
 
   function makeMountainRange(peaks) {
     peaks.forEach(({ x, z, radius, height, tint = 0x87939a, snow = true, phase = 0 }) => {
-      // Mantiene las cumbres fuera de la cámara al acercarse a los lagos.
-      const mountainX = Math.abs(x) >= 65 ? x + Math.sign(x) * 32 : x;
-      const mountainZ = z < -60 ? z - 28 : z > 80 ? z + 28 : z;
-      const mountain = new THREE.Group(); mountain.position.set(mountainX, 0, mountainZ); world.add(mountain);
+      const mountain = new THREE.Group(); mountain.position.set(x, 0, z); world.add(mountain);
       const material = new THREE.MeshStandardMaterial({ color: tint, map: rockTexture, emissive: 0x26333b, emissiveIntensity: 0.35, roughness: 1, flatShading: true });
       const peak = addMesh(new THREE.ConeGeometry(radius, height, 7, 2), material, mountain, false);
       peak.position.y = height * 0.5 - 0.05; peak.rotation.y = phase; addTreeOutline(peak);
@@ -573,7 +823,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
         const cap = addMesh(new THREE.ConeGeometry(radius * 0.34, height * 0.24, 7, 1), mat(0xc5c8b8), mountain, false);
         cap.position.y = height * 0.83; cap.rotation.y = phase + 0.18;
       }
-      addCircleCollider(mountainX, mountainZ, radius * 0.72);
+      addCircleCollider(x, z, radius * 0.72);
     });
   }
 
@@ -701,7 +951,10 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     const height = canvas.clientHeight || window.innerHeight;
     renderer.setSize(width, height, false);
     const aspect = width / Math.max(height, 1);
-    const view = 11.2;
+    const landscapeTouch = width <= 950 && height <= 600;
+    const view = landscapeTouch ? 14.2 : width <= 760 ? 15.2 : 18.4;
+    cameraHeight = Math.max(12, view * 0.86);
+    camera.position.y = cameraHeight;
     camera.left = -view * aspect; camera.right = view * aspect;
     camera.top = view; camera.bottom = -view;
     camera.updateProjectionMatrix();
@@ -780,6 +1033,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     }
     if (target.type === 'chest' && keysFound.every(Boolean)) {
       won = true;
+      chestOpened = true;
       onSound('chest-open');
       onSound('win');
       onStatus('¡El cofre se abre!');
@@ -789,12 +1043,74 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     }
   }
 
+  function getState() {
+    return {
+      version: 1,
+      x: player.position.x,
+      z: player.position.z,
+      rotation: player.rotation.y,
+      keysFound: [...keysFound],
+      keys: keysFound.filter(Boolean).length,
+      won,
+      chestOpened,
+      worldTimeSeconds,
+      diving,
+      weather: { ...weather }
+    };
+  }
+
+  function restoreState(state) {
+    if (!state || state.version !== 1) return false;
+    const x = Number(state.x); const z = Number(state.z); const rotation = Number(state.rotation || 0);
+    if (![x, z, rotation].every(Number.isFinite) || Math.abs(x) > 2000 || Math.abs(z) > 2000) return false;
+    const flags = Array.isArray(state.keysFound) && state.keysFound.length === 3
+      ? state.keysFound.map(Boolean)
+      : [false, false, false];
+    if (isPositionBlocked(x, z)) return false;
+
+    player.position.set(x, 0, z); player.rotation.y = rotation; releaseMovement();
+    flags.forEach((found, i) => { keysFound[i] = found; });
+    won = Boolean(state.won) && flags.every(Boolean);
+    chestOpened = Boolean(state.chestOpened) && won;
+    chestAppearedAt = 0;
+    const chest = markers.find(marker => marker.kind === 'chest');
+    if (chest) {
+      const allKeys = flags.every(Boolean);
+      chest.group.visible = allKeys;
+      chest.group.scale.setScalar(1);
+      chest.group.position.copy(chestSpot);
+      chest.collider.active = allKeys;
+    }
+
+    const savedTime = Number(state.worldTimeSeconds);
+    if (Number.isFinite(savedTime) && savedTime >= 0 && savedTime < 1e8) worldTimeSeconds = savedTime;
+    const savedWeather = state.weather;
+    if (savedWeather && ['clear', 'rain', 'tornado'].includes(savedWeather.type)) {
+      const nextAt = Number(savedWeather.nextAt); const until = Number(savedWeather.until);
+      const wx = Number(savedWeather.x); const wz = Number(savedWeather.z);
+      if ([nextAt, until, wx, wz].every(Number.isFinite)) {
+        weather = { type: savedWeather.type, nextAt, until, x: wx, z: wz, seed: Number(savedWeather.seed) || 0 };
+      }
+    }
+    if (weather.type !== 'clear' && weather.until <= worldTimeSeconds) weather = { type: 'clear', nextAt: worldTimeSeconds + 68, until: 0, x: 0, z: 0, seed: weather.seed + 1 };
+    activeLake = null; diving = false; diveUntil = 0; swimBlend = 0; diveBlend = 0;
+    updateWaterMode(performance.now());
+    if (Boolean(state.diving) && activeLake) { diving = true; diveUntil = performance.now() + 2200; }
+    onProgress(flags.filter(Boolean).length);
+    notifyWaterState();
+    nextEnvironmentNotice = 0;
+    return true;
+  }
+
   function reset() {
     player.position.copy(spawnSpot);
     releaseMovement();
     activeLake = null; diving = false; swimBlend = 0; diveBlend = 0; diveUntil = 0;
     notifyWaterState();
-    keysFound.fill(false); won = false;
+    keysFound.fill(false); won = false; chestOpened = false;
+    worldTimeSeconds = 48; weather = { type: 'clear', nextAt: 122, until: 0, x: 0, z: 0, seed: 0 };
+    stepClock = 0; chestAppearedAt = 0; nextEnvironmentNotice = 0;
+    footRipples.forEach(ripple => { ripple.mesh.visible = false; ripple.life = 1; });
     markers.forEach(m => {
       m.group.visible = m.kind !== 'chest';
       if (m.kind === 'chest') { m.group.scale.setScalar(1); m.collider.active = false; }
@@ -830,41 +1146,23 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     makeLamp(Math.cos(angle) * 7.1, -1 + Math.sin(angle) * 7.1, i * 0.82, 0.78);
   });
   [[-3.5, -22], [3.5, -34], [-3.5, 21], [3.5, 39], [-22, -5], [-33, 3], [22, -5], [33, 3]].forEach((p, i) => makeLamp(...p, i * 1.1 + 0.3, 0.92));
-  makeHouse(-22, -11, 0xb7a58c, 0x66586d, 0.65, 0.92);
-  makeHouse(22, -11, 0x9faea7, 0x4d6178, -0.65, 1);
-  makeHouse(-22, 9, 0x929fa7, 0x69516b, -2.35, 0.94);
-  makeHouse(22, 9, 0xc0a78f, 0x795957, 2.35, 0.9);
-  makeHouse(-39, -11, 0x9eaa9c, 0x516b78, Math.PI / 2, 1.04);
-  makeHouse(39, -11, 0xb3a58c, 0x6c5f70, -Math.PI / 2, 1.02);
-  makeHouse(-8, -39, 0x9cad9f, 0x516679, Math.PI, 1);
-  makeHouse(8, -39, 0xa1aa9b, 0x6c6578, Math.PI, 1.04);
-  makeHouse(-8, 43, 0xc0a78f, 0x795957, 0, 1.05);
-  makeHouse(8, 43, 0xb7a58c, 0x66586d, 0, 0.96);
-  makeHouse(-31, 20, 0x9faea7, 0x4d6178, -0.3, 0.92);
-  makeHouse(31, 20, 0xc0a78f, 0x795957, 0.3, 0.94);
+  [[-68, -64], [-40, -64], [40, -64], [68, -64], [-68, 30], [-40, 30], [40, 65], [68, 65], [-40, 100], [68, 100]].forEach((p, i) => makeLamp(...p, i * 0.73, 0.68));
+  makeVillageHomes();
+  populateVillageLife();
   lakeZones.forEach(lake => makeLake(lake));
-  makeMountainRange([
-    { x: -58, z: -64, radius: 15, height: 31, tint: 0x77858f, phase: 0.2 },
-    { x: -40, z: -68, radius: 18, height: 38, tint: 0x8c989b, phase: 0.7 },
-    { x: -20, z: -66, radius: 14, height: 29, tint: 0x71818c, phase: 0.4 },
-    { x: 0, z: -69, radius: 19, height: 42, tint: 0x899398, phase: 0.1 },
-    { x: 22, z: -66, radius: 15, height: 32, tint: 0x75858b, phase: 0.8 },
-    { x: 43, z: -68, radius: 18, height: 39, tint: 0x919b98, phase: 0.3 },
-    { x: 62, z: -64, radius: 14, height: 30, tint: 0x73828e, phase: 0.6 },
-    { x: -68, z: -34, radius: 17, height: 34, tint: 0x859195, phase: 0.5 },
-    { x: -70, z: 1, radius: 19, height: 39, tint: 0x74838c, phase: 0.9 },
-    { x: -67, z: 39, radius: 16, height: 31, tint: 0x8a9691, phase: 0.1 },
-    { x: 68, z: -34, radius: 17, height: 35, tint: 0x8b9698, phase: 0.7 },
-    { x: 70, z: 1, radius: 19, height: 40, tint: 0x74838c, phase: 0.2 },
-    { x: 67, z: 39, radius: 16, height: 32, tint: 0x879295, phase: 0.4 },
-    { x: -55, z: 89, radius: 16, height: 31, tint: 0x74838c, phase: 0.4 },
-    { x: -34, z: 93, radius: 18, height: 38, tint: 0x8a9691, phase: 0.8 },
-    { x: -12, z: 96, radius: 14, height: 30, tint: 0x77858f, phase: 0.2 },
-    { x: 11, z: 96, radius: 18, height: 41, tint: 0x919b98, phase: 0.6 },
-    { x: 33, z: 93, radius: 16, height: 34, tint: 0x73828e, phase: 0.3 },
-    { x: 54, z: 89, radius: 17, height: 37, tint: 0x879295, phase: 0.9 }
-  ]);
-  [[-13, -20, 0.95], [13, -20, 1], [-13, 18, 0.92], [13, 18, 1], [-34, -20, 0.95], [34, -20, 1], [-34, 17, 0.92], [34, 17, 1], [-8, -26, 0.9], [8, -26, 0.95], [-8, 27, 0.9], [8, 27, 0.95], [-55, -13, 0.92], [55, -13, 0.96], [-12, 61, 0.9], [12, 61, 0.95]].forEach(p => makeTree(...p));
+  makeFootRipplePool();
+  weatherVisuals = makeWeatherVisuals();
+  const mountainPeaks = [];
+  for (let i = -3; i <= 3; i += 1) {
+    const x = i * 40;
+    mountainPeaks.push({ x, z: -126 - Math.abs(i) * 2, radius: 16 + (Math.abs(i) % 2) * 3, height: 34 + (Math.abs(i) % 3) * 4, phase: i * 0.31 });
+    mountainPeaks.push({ x, z: 166 + Math.abs(i) * 2, radius: 17 + (Math.abs(i) % 2) * 3, height: 36 + (Math.abs(i) % 3) * 4, phase: i * 0.47, tint: 0x7f8b91 });
+  }
+  [-1, 1].forEach(side => [-88, -48, -6, 38, 82, 126].forEach((z, i) => {
+    mountainPeaks.push({ x: side * (132 + (i % 2) * 5), z, radius: 16 + (i % 3) * 2, height: 33 + (i % 4) * 3, phase: i * 0.38 + side });
+  }));
+  makeMountainRange(mountainPeaks);
+  [[-54, -58, 0.92], [-18, -58, 0.92], [18, -58, 0.96], [54, -58, 0.9], [-54, -24, 0.95], [54, -24, 0.94], [-54, 18, 0.94], [54, 18, 0.92], [-54, 53, 0.96], [-18, 53, 0.9], [18, 53, 0.95], [54, 53, 0.94], [-54, 88, 0.9], [-18, 88, 0.96], [18, 88, 0.92], [54, 88, 0.94], [-96, 20, 0.9], [96, 20, 0.92], [24, 132, 0.9], [70, 132, 0.96]].forEach(p => makeTree(...p));
   makeFireflies();
   makeFlowers();
   makeChest();
@@ -880,7 +1178,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     attachModel(gltf.scene);
     if (gltf.animations?.length) mixer = new THREE.AnimationMixer(gltf.scene);
     modelReady = true;
-    onProgress(0);
+    onProgress(keysFound.filter(Boolean).length);
     onStatus('Explora la pradera y descubre sus secretos.');
     onReady();
   }, undefined, () => {
@@ -892,6 +1190,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
   function animate(now = 0) {
     requestAnimationFrame(animate);
     const dt = Math.min((now - lastTime) / 1000 || 0, 0.2); lastTime = now;
+    updateEnvironment(dt, now);
     updateWaterMode(now);
     const movement = directionVector();
     const movementStrength = Math.min(1, movement.length());
@@ -904,7 +1203,11 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
       walkBlend = Math.min(1, walkBlend + dt * 7);
     } else walkBlend = Math.max(0, walkBlend - dt * 7);
     updateWaterMode(now);
-    if (moving && !won && !activeLake) {
+    updateVillagers(dt);
+    if (moving && !won && activeLake && !diving) {
+      stepClock += dt;
+      if (stepClock >= 0.52) { stepClock -= 0.52; spawnWaterRipple(direction); onSound('water-step'); }
+    } else if (moving && !won && !activeLake) {
       stepClock += dt;
       if (stepClock >= 0.4) { stepClock -= 0.4; onSound('step'); }
     } else stepClock = 0;
@@ -912,10 +1215,10 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     for (const groundTile of movingTiles) {
       const tile = groundTile.tile;
       let recycled = false;
-      if (tile.position.x - player.position.x > 60) { tile.position.x -= 120; recycled = true; }
-      if (tile.position.x - player.position.x < -60) { tile.position.x += 120; recycled = true; }
-      if (tile.position.z - player.position.z > 60) { tile.position.z -= 120; recycled = true; }
-      if (tile.position.z - player.position.z < -60) { tile.position.z += 120; recycled = true; }
+      if (tile.position.x - player.position.x > 84) { tile.position.x -= 168; recycled = true; }
+      if (tile.position.x - player.position.x < -84) { tile.position.x += 168; recycled = true; }
+      if (tile.position.z - player.position.z > 84) { tile.position.z -= 168; recycled = true; }
+      if (tile.position.z - player.position.z < -84) { tile.position.z += 168; recycled = true; }
       if (recycled) populateGrass(groundTile);
     }
     grassShader.uniforms.time.value = reduceMotion ? 0 : now * 0.001;
@@ -942,15 +1245,17 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     });
     lanterns.forEach(({ light, glow, phase, baseIntensity }) => {
       const flicker = reduceMotion ? 1 : 0.92 + 0.08 * Math.sin(now * 0.006 + phase) + 0.025 * Math.sin(now * 0.019 + phase * 2);
-      light.intensity = baseIntensity * flicker;
-      glow.material.opacity = reduceMotion ? 0.82 : 0.68 + 0.14 * flicker;
+      const night = 1 - currentDaylight;
+      light.intensity = baseIntensity * flicker * (0.18 + night * 0.92);
+      glow.material.opacity = (0.1 + night * 0.72) * (reduceMotion ? 1 : flicker);
     });
     fireflies.forEach(({ dot, glow, origin, phase }) => {
       const drift = reduceMotion ? 0 : 0.24 * Math.sin(now * 0.0007 + phase);
       const bob = reduceMotion ? 0 : 0.18 * Math.sin(now * 0.0015 + phase);
       dot.position.set(origin.x + drift, origin.y + bob, origin.z + 0.2 * Math.cos(now * 0.0006 + phase));
       glow.position.copy(dot.position);
-      dot.material.opacity = reduceMotion ? 0.72 : 0.48 + 0.3 * (0.5 + 0.5 * Math.sin(now * 0.002 + phase));
+      const night = 1 - currentDaylight;
+      dot.material.opacity = night * (reduceMotion ? 0.72 : 0.48 + 0.3 * (0.5 + 0.5 * Math.sin(now * 0.002 + phase)));
       glow.material.opacity = dot.material.opacity * 0.75;
     });
     fountainRipples.forEach(({ ripple, phase }) => {
@@ -966,6 +1271,15 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
       ripple.scale.set(pulse, 0.74 * pulse, 1);
       ripple.material.opacity = reduceMotion ? 0.18 : 0.13 + 0.1 * pulse;
     }));
+    footRipples.forEach(ripple => {
+      if (!ripple.mesh.visible) return;
+      ripple.life += dt;
+      const progress = Math.min(1, ripple.life / ripple.duration);
+      const spread = 0.42 + progress * 1.75;
+      ripple.mesh.scale.set(spread, spread, 1);
+      ripple.material.opacity = 0.62 * (1 - progress);
+      if (progress >= 1) ripple.mesh.visible = false;
+    });
     diveBubbles.forEach(({ bubble, phase }) => {
       bubble.visible = Boolean(activeLake) && diveBlend > 0.16;
       if (!bubble.visible) return;
@@ -993,7 +1307,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     // Cámara isométrica que acompaña suavemente, sin marear en móvil.
     const focusX = player.position.x + direction.x * 0.95;
     const focusZ = player.position.z + direction.z * 0.95;
-    const desired = new THREE.Vector3(focusX + 10, 12, focusZ + 11);
+    const desired = new THREE.Vector3(focusX + 10, cameraHeight, focusZ + 11);
     camera.position.lerp(desired, 1 - Math.pow(0.001, dt));
     camera.lookAt(focusX, 0, focusZ);
     sun.position.x = player.position.x - 12; sun.position.z = player.position.z + 10;
@@ -1002,8 +1316,8 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
   animate();
 
   return {
-    move, dig, reset, setMovementVector,
-    getState: () => ({ x: player.position.x, z: player.position.z, keys: keysFound.filter(Boolean).length, won, swimming: Boolean(activeLake), diving, lake: activeLake?.name || '' })
+    move, dig, reset, setMovementVector, getState, restoreState,
+    getEnvironment: () => ({ worldTimeSeconds, weather: { ...weather } })
   };
 }
 
