@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f8f0d9">
+  <title>El pequeño mundo de Pompompurin</title>
+  <link rel="stylesheet" href="./style.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./three.module.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <main class="game-shell" aria-label="Juego El pequeño mundo de Pompompurin">
+    <canvas id="world" aria-label="Pradera interactiva de Pompompurin"></canvas>
+
+    <header class="hud top-hud">
+      <div class="brand-lockup">
+        <span class="eyebrow">Un pequeño mundo por descubrir</span>
+        <h1>El pequeño mundo<br class="wide-only"> de Pompompurin</h1>
+      </div>
+      <div class="key-counter" aria-live="polite" aria-atomic="true">
+        <span class="key-icon" aria-hidden="true">⌁</span>
+        <span id="progress">0 / 3</span>
+        <span class="counter-label">llaves</span>
+      </div>
+    </header>
+
+    <section class="hud guide-card" aria-label="Instrucciones">
+      <p class="guide-title">Explora con calma</p>
+      <p>Recorre la pradera, busca las tres llaves y llévalas hasta el cofre.</p>
+      <div class="legend" aria-label="Leyenda de controles">
+        <span><b class="keycap">WASD</b> / <b class="keycap">← ↑ ↓ →</b> mover</span>
+        <span><b class="keycap">Espacio</b> / <b class="keycap">E</b> escarbar</span>
+      </div>
+    </section>
+
+    <div id="status" class="status-pill" role="status" aria-live="polite">Cargando el mundo…</div>
+    <div id="error" class="error-banner" role="alert" hidden>
+      <strong>No pudimos abrir la pradera.</strong>
+      <span>Recarga la página para intentarlo de nuevo.</span>
+      <button id="retry" class="text-button" type="button">Reintentar</button>
+    </div>
+
+    <div class="touch-controls" aria-label="Controles táctiles">
+      <div class="d-pad" role="group" aria-label="Mover a Pompompurin">
+        <button class="control-button up" data-direction="up" type="button" aria-label="Mover arriba">↑</button>
+        <button class="control-button left" data-direction="left" type="button" aria-label="Mover a la izquierda">←</button>
+        <button class="control-button down" data-direction="down" type="button" aria-label="Mover abajo">↓</button>
+        <button class="control-button right" data-direction="right" type="button" aria-label="Mover a la derecha">→</button>
+      </div>
+      <button id="dig-button" class="dig-button" type="button" aria-label="Escarbar para buscar una llave">
+        <span class="paw" aria-hidden="true">✣</span><span>Escarbar</span>
+      </button>
+    </div>
+
+    <section id="orientation-lock" class="orientation-lock" hidden aria-labelledby="orientation-title" aria-describedby="orientation-copy">
+      <div class="orientation-card" role="dialog" aria-modal="true">
+        <span class="orientation-icon" aria-hidden="true">↻</span>
+        <p class="eyebrow">Un momento</p>
+        <h2 id="orientation-title">Gira tu teléfono</h2>
+        <p id="orientation-copy">Este pequeño mundo está diseñado para jugar en vertical. Gira el dispositivo para descubrir la pradera.</p>
+        <button id="portrait-button" class="primary-button" type="button">Usar vertical</button>
+        <p id="orientation-help" class="orientation-help" role="status" aria-live="polite"></p>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="win-modal" class="win-modal" aria-labelledby="win-title">
+    <div class="paper">
+      <button id="close-win" class="close-button" type="button" aria-label="Cerrar ventana de victoria">×</button>
+      <span class="confetti" aria-hidden="true">✦</span>
+      <p class="eyebrow">La pradera guarda sorpresas</p>
+      <h2 id="win-title">¡Feliz cumpleaños!</h2>
+      <p class="win-copy">Has encontrado todas las llaves y abierto el cofre. Que este pequeño mundo te regale muchos momentos dulces.</p>
+      <p class="editable-note">Este mensaje puede editarse para tu celebración.</p>
+      <button id="reset-button" class="primary-button" type="button">Jugar de nuevo</button>
+    </div>
+  </dialog>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
