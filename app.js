@@ -231,6 +231,10 @@ function renderAdventureMap() {
   }
   (map.mountains || []).forEach((mountain, i) => {
     const p = point(mountain.x, mountain.z);
+    const hillRadius = Math.max(7, (mountain.hillRadius || mountain.radius * 1.55) * scale);
+    ctx.fillStyle = i % 3 === 0 ? 'rgba(101, 117, 121, .11)' : 'rgba(124, 137, 138, .09)';
+    ctx.strokeStyle = 'rgba(91, 107, 111, .2)'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.ellipse(p.x, p.y, hillRadius, hillRadius * 0.82, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     const r = Math.max(5, mountain.radius * scale * 1.08);
     ctx.fillStyle = i % 3 === 0 ? 'rgba(101, 117, 121, .32)' : 'rgba(124, 137, 138, .24)';
     ctx.beginPath(); ctx.moveTo(p.x, p.y - r); ctx.lineTo(p.x + r * 0.82, p.y + r * 0.55); ctx.lineTo(p.x - r * 0.86, p.y + r * 0.55); ctx.closePath(); ctx.fill();

@@ -44,6 +44,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
   sun.shadow.camera.near = 1;
   sun.shadow.camera.far = 110;
   scene.add(sun);
+  scene.add(sun.target);
 
   const world = new THREE.Group();
   scene.add(world);
@@ -164,9 +165,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     if (!materialCache.has(key)) materialCache.set(key, new THREE.MeshStandardMaterial({ color, roughness, flatShading: true }));
     return materialCache.get(key);
   };
-  const mountainMaterials = new Map();
   const mountainBoulderMaterials = [0x6b777b, 0x929894, 0x7b8581, 0x66747b].map(color => mat(color));
-  const mountainSnowMaterial = mat(0xcbd0c3);
   const watercolorTexture = makeWatercolorTexture();
   const pastureTexture = makePastureTexture();
   const foliageTexture = makeFoliageTexture();
@@ -332,14 +331,14 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     return mesh;
   }
 
-  function addCircleCollider(x, z, radius, active = true, collisionRole = 'solid', height = 3.8) {
-    const collider = { kind: 'circle', x, z, radius, active, collisionRole, height };
+  function addCircleCollider(x, z, radius, active = true, collisionRole = 'solid', height = 3.8, groundY = 0) {
+    const collider = { kind: 'circle', x, z, radius, active, collisionRole, height, groundY };
     colliders.push(collider);
     return collider;
   }
 
-  function addHouseCollider(x, z, halfX, halfZ, rotation, height = 4.5) {
-    const collider = { kind: 'box', x, z, halfX, halfZ, rotation, active: true, height };
+  function addHouseCollider(x, z, halfX, halfZ, rotation, height = 4.5, groundY = 0) {
+    const collider = { kind: 'box', x, z, halfX, halfZ, rotation, active: true, height, groundY };
     colliders.push(collider);
     return collider;
   }
@@ -359,15 +358,18 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     });
   }
 
-  function isPositionBlocked(x, z) {
+  function getMountainHeightAt(x, z) {
+    return sampleMountainSurface(x, z).height;
+  }
+
+  function isPositionBlocked(x, z, altitude = getMountainHeightAt(x, z)) {
     for (const obstacle of colliders) {
       if (obstacle.active === false) continue;
+      const obstacleBottom = obstacle.groundY ?? 0;
+      const obstacleTop = obstacleBottom + (obstacle.height ?? 3.8);
+      if (altitude > obstacleTop + 0.12 || altitude + 2.1 < obstacleBottom - 0.12) continue;
       if (obstacle.kind === 'circle') {
         if (obstacle.collisionRole === 'villager' && jumpHeight > 0.7) continue;
-        if (obstacle.mountainId !== undefined) {
-          const caveMouth = caves.find(entry => entry.mountainIndex === obstacle.mountainId && Math.hypot(x - entry.x, z - entry.z) < entry.openingRadius);
-          if (caveMouth) continue;
-        }
         const reach = obstacle.radius + PLAYER_RADIUS;
         if ((x - obstacle.x) ** 2 + (z - obstacle.z) ** 2 < reach * reach) return true;
         continue;
@@ -388,12 +390,9 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
   function isCameraPointBlocked(x, z, y) {
     const clearance = 0.42;
     for (const obstacle of colliders) {
-      if (obstacle.active === false || y > (obstacle.height ?? 3.8) + clearance) continue;
+      const obstacleBottom = obstacle.groundY ?? 0;
+      if (obstacle.active === false || y < obstacleBottom - clearance || y > obstacleBottom + (obstacle.height ?? 3.8) + clearance) continue;
       if (obstacle.kind === 'circle') {
-        if (obstacle.mountainId !== undefined) {
-          const caveMouth = caves.find(entry => entry.mountainIndex === obstacle.mountainId && Math.hypot(x - entry.x, z - entry.z) < entry.openingRadius);
-          if (caveMouth) continue;
-        }
         const reach = obstacle.radius + clearance;
         if ((x - obstacle.x) ** 2 + (z - obstacle.z) ** 2 < reach * reach) return true;
         continue;
@@ -433,24 +432,33 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     const stepZ = dz / steps;
     let x = player.position.x;
     let z = player.position.z;
+    let y = getMountainHeightAt(x, z);
+    const canStepTo = (nextX, nextZ) => {
+      const nextY = getMountainHeightAt(nextX, nextZ);
+      if (Math.abs(nextY - y) > 0.32 || isPositionBlocked(nextX, nextZ, nextY)) return null;
+      return nextY;
+    };
     for (let i = 0; i < steps; i += 1) {
       const nextX = x + stepX;
       const nextZ = z + stepZ;
-      if (!isPositionBlocked(nextX, nextZ)) {
+      const diagonalY = canStepTo(nextX, nextZ);
+      if (diagonalY !== null) {
         x = nextX;
         z = nextZ;
+        y = diagonalY;
         continue;
       }
-      const canSlideX = !isPositionBlocked(nextX, z);
-      const canSlideZ = !isPositionBlocked(x, nextZ);
+      const slideXHeight = canStepTo(nextX, z);
+      const slideZHeight = canStepTo(x, nextZ);
+      const canSlideX = slideXHeight !== null;
+      const canSlideZ = slideZHeight !== null;
       if (canSlideX && canSlideZ) {
-        if (Math.abs(stepX) >= Math.abs(stepZ)) x = nextX;
-        else z = nextZ;
-      } else if (canSlideX) x = nextX;
-      else if (canSlideZ) z = nextZ;
+        if (Math.abs(stepX) >= Math.abs(stepZ)) { x = nextX; y = slideXHeight; }
+        else { z = nextZ; y = slideZHeight; }
+      } else if (canSlideX) { x = nextX; y = slideXHeight; }
+      else if (canSlideZ) { z = nextZ; y = slideZHeight; }
     }
-    player.position.x = x;
-    player.position.z = z;
+    player.position.set(x, getMountainHeightAt(x, z), z);
   }
 
   function makeCobbleMaterial(width, depth) {
@@ -559,12 +567,48 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     rim.rotation.x = Math.PI / 2; rim.position.set(0, 0.005, -1);
     const innerRim = addMesh(new THREE.TorusGeometry(11.65, 0.055, 5, 56), mat(0xb99a6d), world, false);
     innerRim.rotation.x = Math.PI / 2; innerRim.position.set(0, 0.008, -1);
-    const makeRoad = (x, z, width, depth) => {
-      const road = addMesh(new THREE.PlaneGeometry(width, depth), makeCobbleMaterial(width, depth), world, false);
-      road.rotation.x = -Math.PI / 2;
-      road.position.set(x, -0.015, z);
-    };
-    roadSegments.forEach(({ x, z, width, depth }) => makeRoad(x, z, width, depth));
+    const rectangles = roadSegments.map(road => ({
+      minX: road.x - road.width * 0.5,
+      maxX: road.x + road.width * 0.5,
+      minZ: road.z - road.depth * 0.5,
+      maxZ: road.z + road.depth * 0.5
+    }));
+    const xEdges = [...new Set(rectangles.flatMap(rect => [rect.minX, rect.maxX]))].sort((a, b) => a - b);
+    const positions = [];
+    const uvs = [];
+    const indices = [];
+    for (let edge = 0; edge < xEdges.length - 1; edge += 1) {
+      const x0 = xEdges[edge]; const x1 = xEdges[edge + 1];
+      const midX = (x0 + x1) * 0.5;
+      const intervals = rectangles
+        .filter(rect => midX > rect.minX - 1e-6 && midX < rect.maxX + 1e-6)
+        .map(rect => [rect.minZ, rect.maxZ])
+        .sort((a, b) => a[0] - b[0]);
+      const merged = [];
+      intervals.forEach(([minZ, maxZ]) => {
+        const last = merged[merged.length - 1];
+        if (last && minZ <= last[1] + 1e-6) last[1] = Math.max(last[1], maxZ);
+        else merged.push([minZ, maxZ]);
+      });
+      merged.forEach(([z0, z1]) => {
+        const base = positions.length / 3;
+        [[x0, z0], [x0, z1], [x1, z1], [x1, z0]].forEach(([x, z]) => {
+          positions.push(x, -0.015, z);
+          uvs.push(x / 4.4, -z / 4.4);
+        });
+        indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+      });
+    }
+    const roadGeometry = new THREE.BufferGeometry();
+    roadGeometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    roadGeometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    roadGeometry.setIndex(indices);
+    roadGeometry.computeVertexNormals();
+    const roadTexture = cobbleTexture.clone();
+    roadTexture.repeat.set(1, 1);
+    roadTexture.anisotropy = Math.min(renderer.capabilities.getMaxAnisotropy(), 4);
+    roadTexture.needsUpdate = true;
+    addMesh(roadGeometry, new THREE.MeshStandardMaterial({ color: 0xffffff, map: roadTexture, roughness: 1, flatShading: true }), world, false);
   }
 
   function makeFountain(x, z) {
@@ -738,6 +782,32 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
           const scale = storefront ? 1.31 : 1.34 + (index % 4) * 0.04;
           makeHouse(lot.x, z, wall, roof, lot.rotation, scale, profile);
           index += 1;
+        });
+      }
+    }
+    let infillIndex = 0;
+    for (let row = 0; row < townZRoads.length - 1; row += 1) {
+      const centerZ = (townZRoads[row] + townZRoads[row + 1]) * 0.5;
+      for (let column = 0; column < townXRoads.length - 1; column += 1) {
+        const centerX = (townXRoads[column] + townXRoads[column + 1]) * 0.5;
+        [-7.1, 7.1].forEach((offset, sideIndex) => {
+          const z = centerZ + offset;
+          if (Math.hypot(centerX, z + 1) < 25 || isNearLake(centerX, z)) return;
+          const paletteIndex = (infillIndex + row + column * 2) % palette.length;
+          const [wall, roof] = palette[paletteIndex];
+          const rotation = offset < 0 ? Math.PI : 0;
+          const profile = {
+            id: `cottage-${Math.round(centerX)}-${Math.round(z)}`,
+            name: `Casa de la Huerta ${String(infillIndex + 1).padStart(2, '0')}`,
+            width: 3.32,
+            depth: 2.62,
+            wallHeight: 1.94 + (infillIndex % 3) * 0.06,
+            roofHeight: 1.42 + (infillIndex % 2) * 0.1,
+            roofType: (infillIndex + sideIndex) % 2 ? 'gable' : 'pyramid'
+          };
+          const scale = 0.98 + (infillIndex % 3) * 0.035;
+          makeHouse(centerX, z, wall, roof, rotation, scale, profile);
+          infillIndex += 1;
         });
       }
     }
@@ -1193,9 +1263,9 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     return true;
   }
 
-  function makeMountainPine(x, z, scale = 1, phase = 0) {
-    const tree = new THREE.Group(); tree.position.set(x, 0, z); tree.scale.setScalar(scale); world.add(tree);
-    addCircleCollider(x, z, 0.76 * scale, true, 'solid', 3.05 * scale);
+  function makeMountainPine(x, z, scale = 1, phase = 0, groundY = 0) {
+    const tree = new THREE.Group(); tree.position.set(x, groundY, z); tree.scale.setScalar(scale); world.add(tree);
+    addCircleCollider(x, z, 0.76 * scale, true, 'solid', 3.05 * scale, groundY);
     const trunk = addMesh(new THREE.CylinderGeometry(0.15, 0.23, 1.2, 7), mat(0x62574e), tree, false);
     trunk.position.y = 0.6; addTreeOutline(trunk);
     const tiers = [
@@ -1215,7 +1285,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
   }
 
   function makeCaveEntrance(cave) {
-    const entrance = new THREE.Group(); entrance.position.set(cave.x, 0, cave.z); entrance.rotation.y = cave.rotation; world.add(entrance);
+    const entrance = new THREE.Group(); entrance.position.set(cave.x, cave.y || 0, cave.z); entrance.rotation.y = cave.rotation; world.add(entrance);
     const dark = new THREE.MeshBasicMaterial({ color: 0x151b27, side: THREE.DoubleSide });
     const stone = mat(cave.tint, 1);
     const opening = addMesh(new THREE.CircleGeometry(1.42, 28), dark, entrance, false); opening.position.set(0, 1.28, 0.13);
@@ -1260,57 +1330,175 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     addCircleCollider(digZone.x + 2.9, digZone.z + 0.45, 0.2, true, 'solid', 2.3);
   }
 
+  function sampleMountainSurface(x, z) {
+    let highest = 0;
+    let dominant = null;
+    for (const mountain of mountainMapPoints) {
+      const dx = x - mountain.x;
+      const dz = z - mountain.z;
+      const angle = Math.atan2(dz, dx);
+      const rim = 1 + 0.035 * Math.sin(angle * 3 + mountain.phase) + 0.02 * Math.cos(angle * 5 - mountain.phase * 0.7);
+      const distance = Math.hypot(dx, dz);
+      const normalized = distance / (mountain.hillRadius * rim);
+      if (normalized >= 1) continue;
+      const main = mountain.hillHeight * Math.pow(1 - normalized, 1.2);
+      const sideOne = Math.hypot(dx + mountain.hillRadius * 0.43, dz - mountain.hillRadius * 0.15);
+      const sideTwo = Math.hypot(dx - mountain.hillRadius * 0.28, dz + mountain.hillRadius * 0.34);
+      const lobeOne = sideOne < mountain.hillRadius * 0.5
+        ? mountain.hillHeight * 0.74 * Math.pow(1 - sideOne / (mountain.hillRadius * 0.5), 1.18)
+        : 0;
+      const lobeTwo = sideTwo < mountain.hillRadius * 0.43
+        ? mountain.hillHeight * 0.7 * Math.pow(1 - sideTwo / (mountain.hillRadius * 0.43), 1.18)
+        : 0;
+      const baseHeight = Math.max(main, lobeOne, lobeTwo);
+      const noise = (Math.sin(x * 0.11 + mountain.phase) + Math.cos(z * 0.095 - mountain.phase * 1.3)) * mountain.hillHeight * 0.012 * (1 - normalized);
+      const height = Math.max(0, baseHeight + noise);
+      if (height > highest) { highest = height; dominant = mountain; }
+    }
+    return { height: highest, mountain: dominant, relativeHeight: dominant ? highest / dominant.hillHeight : 0 };
+  }
+
+  function makeMountainLandscape() {
+    if (!mountainMapPoints.length) return;
+    const extent = mountain => mountain.hillRadius * 1.08;
+    const minX = Math.min(...mountainMapPoints.map(mountain => mountain.x - extent(mountain)));
+    const maxX = Math.max(...mountainMapPoints.map(mountain => mountain.x + extent(mountain)));
+    const minZ = Math.min(...mountainMapPoints.map(mountain => mountain.z - extent(mountain)));
+    const maxZ = Math.max(...mountainMapPoints.map(mountain => mountain.z + extent(mountain)));
+    const spacing = 2;
+    const columns = Math.ceil((maxX - minX) / spacing) + 1;
+    const rows = Math.ceil((maxZ - minZ) / spacing) + 1;
+    const positions = []; const uvs = []; const colors = []; const indices = [];
+    const grassColor = new THREE.Color(0x839478);
+    const snowColor = new THREE.Color(0xd8d9cc);
+    const mountainColors = new Map(mountainMapPoints.map(mountain => [mountain, new THREE.Color(mountain.tint)]));
+    const heights = new Float32Array(columns * rows);
+    for (let row = 0; row < rows; row += 1) {
+      const z = minZ + (maxZ - minZ) * row / (rows - 1);
+      for (let column = 0; column < columns; column += 1) {
+        const x = minX + (maxX - minX) * column / (columns - 1);
+        const sample = sampleMountainSurface(x, z);
+        const vertex = row * columns + column;
+        heights[vertex] = sample.height;
+        positions.push(x, sample.height, z);
+        uvs.push(x / 9, z / 9);
+        const color = grassColor.clone();
+        if (sample.mountain) {
+          color.lerp(mountainColors.get(sample.mountain), THREE.MathUtils.smoothstep(sample.relativeHeight, 0.18, 0.78));
+          if (sample.mountain.snow) color.lerp(snowColor, THREE.MathUtils.smoothstep(sample.relativeHeight, 0.78, 1.02) * 0.72);
+          color.multiplyScalar(0.96 + 0.04 * Math.sin(x * 0.07 + z * 0.04));
+        }
+        colors.push(color.r, color.g, color.b);
+      }
+    }
+    for (let row = 0; row < rows - 1; row += 1) {
+      for (let column = 0; column < columns - 1; column += 1) {
+        const a = row * columns + column;
+        const b = a + columns;
+        const c = a + 1;
+        const d = b + 1;
+        if (Math.max(heights[a], heights[b], heights[c], heights[d]) < 0.02) continue;
+        indices.push(a, b, c, c, b, d);
+      }
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    geometry.setIndex(indices);
+    geometry.computeVertexNormals();
+    const texture = watercolorTexture.clone();
+    texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+    texture.repeat.set(1, 1);
+    texture.anisotropy = Math.min(renderer.capabilities.getMaxAnisotropy(), 4);
+    texture.needsUpdate = true;
+    const terrain = addMesh(geometry, new THREE.MeshStandardMaterial({ color: 0xffffff, map: texture, vertexColors: true, roughness: 1, flatShading: true }), world);
+    terrain.name = 'climbable-mountain-landscape';
+  }
+
+  function makeMountainGrass(mountains) {
+    const capacity = mountains.length * 220;
+    const patches = new THREE.InstancedMesh(makeGrassGeometry(), grassShader, capacity);
+    patches.castShadow = false;
+    patches.receiveShadow = false;
+    const dummy = new THREE.Object3D();
+    const hash = value => { const result = Math.sin(value) * 43758.5453; return result - Math.floor(result); };
+    let count = 0;
+    mountains.forEach((mountain, mountainIndex) => {
+      for (let i = 0; i < 220; i += 1) {
+        const seed = mountainIndex * 173.7 + i * 31.41;
+        const angle = hash(seed + 5) * Math.PI * 2;
+        const radius = mountain.hillRadius * (0.61 + hash(seed + 9) * 0.32);
+        const x = mountain.x + Math.cos(angle) * radius;
+        const z = mountain.z + Math.sin(angle) * radius;
+        if (caves.some(cave => Math.hypot(x - cave.x, z - cave.z) < cave.openingRadius + 2.4)) continue;
+        const sample = sampleMountainSurface(x, z);
+        if (sample.height < 0.65 || sample.relativeHeight > 0.68) continue;
+        dummy.position.set(x, sample.height - 0.015, z);
+        dummy.rotation.set(0, angle + hash(seed + 14) * 2, 0);
+        dummy.scale.setScalar(0.54 + hash(seed + 22) * 0.52);
+        dummy.updateMatrix();
+        patches.setMatrixAt(count, dummy.matrix);
+        count += 1;
+      }
+    });
+    patches.count = count;
+    patches.instanceMatrix.needsUpdate = true;
+    world.add(patches);
+  }
+
   function makeMountainRange(peaks) {
-    peaks.forEach(({ x, z, radius, height, tint = 0x87939a, snow = true, phase = 0 }, mountainIndex) => {
-      const mountain = new THREE.Group(); mountain.position.set(x, 0, z); world.add(mountain);
-      mountainMapPoints.push({ x, z, radius });
+    const mountains = peaks.map(({ x, z, radius, height, tint = 0x87939a, snow = true, phase = 0 }, mountainIndex) => ({
+      x, z, radius, height, tint, snow, phase, mountainIndex,
+      hillRadius: radius * (1.82 + (mountainIndex % 3) * 0.07),
+      hillHeight: height * (0.61 + (mountainIndex % 4) * 0.012)
+    }));
+    mountainMapPoints.push(...mountains);
+    makeMountainLandscape();
+
+    mountains.forEach((mountain, mountainIndex) => {
+      const { x, z, radius, phase } = mountain;
       const inwardLength = Math.max(1, Math.hypot(x, z));
       const caveIndex = caves.length;
-      const cave = mountainIndex % 3 === 0 ? {
-        id: `cave-${caveIndex}`, index: caveIndex, mountainIndex,
-        x: x - (x / inwardLength) * radius * 1.02,
-        z: z - (z / inwardLength) * radius * 1.02,
-        rotation: Math.atan2(-x, -z), openingRadius: 2.35,
-        tint: mountainIndex % 2 ? 0x69777c : 0x80877e, resourceTaken: false
-      } : null;
-      if (cave) { caves.push(cave); makeCaveEntrance(cave); }
-      const peakShapes = [
-        { dx: 0, dz: 0, radius, height },
-        { dx: -radius * (0.45 + (mountainIndex % 3) * 0.025), dz: radius * 0.16, radius: radius * 0.56, height: height * 0.66 },
-        { dx: radius * (0.4 + (mountainIndex % 4) * 0.018), dz: -radius * 0.13, radius: radius * 0.43, height: height * 0.53 }
-      ];
-      if (mountainIndex % 4 === 2) peakShapes.push({ dx: radius * 0.12, dz: radius * 0.4, radius: radius * 0.27, height: height * 0.72 });
-      peakShapes.forEach((shape, index) => {
-        const shade = index === 0 ? 1 : index % 2 ? 0.9 : 1.12;
-        const rockColor = new THREE.Color(tint).multiplyScalar(shade);
-        const materialKey = rockColor.getHexString();
-        if (!mountainMaterials.has(materialKey)) mountainMaterials.set(materialKey, new THREE.MeshStandardMaterial({ color: rockColor, map: rockTexture, emissive: 0x26333b, emissiveIntensity: 0.25, roughness: 1, flatShading: true }));
-        const material = mountainMaterials.get(materialKey);
-        const peak = addMesh(new THREE.ConeGeometry(shape.radius, shape.height, 8 + index, 3), material, mountain, false);
-        peak.position.set(shape.dx, shape.height * 0.5 - 0.05, shape.dz); peak.rotation.y = phase + index * 0.37; addTreeOutline(peak, 0.035, 1.008);
-        const mountainCollider = addCircleCollider(x + shape.dx, z + shape.dz, shape.radius * 0.87, true, 'solid', shape.height);
-        mountainCollider.mountainId = mountainIndex;
-        if (snow && shape.height > 22 && (mountainIndex + index) % 3 !== 1) {
-          const cap = addMesh(new THREE.ConeGeometry(shape.radius * (0.3 + (mountainIndex % 3) * 0.025), shape.height * 0.22, 7, 1), mountainSnowMaterial, mountain, false);
-          cap.position.set(shape.dx, shape.height * 0.84, shape.dz); cap.rotation.y = phase + index * 0.37 + 0.18;
-        }
-      });
+      if (mountainIndex % 3 === 0) {
+        const cave = {
+          id: `cave-${caveIndex}`, index: caveIndex, mountainIndex,
+          x: x - (x / inwardLength) * radius * 1.02,
+          z: z - (z / inwardLength) * radius * 1.02,
+          rotation: Math.atan2(-x, -z), openingRadius: 2.35,
+          tint: mountainIndex % 2 ? 0x69777c : 0x80877e, resourceTaken: false
+        };
+        cave.y = getMountainHeightAt(cave.x, cave.z);
+        caves.push(cave);
+        makeCaveEntrance(cave);
+      }
+
       for (let i = 0; i < 4; i += 1) {
         const angle = phase + i * Math.PI * 0.5 + 0.22;
-        const distance = radius * (0.62 + (i % 2) * 0.13);
-        const px = Math.cos(angle) * distance; const pz = Math.sin(angle) * distance;
-        const boulderRadius = 0.18 + (i % 3) * 0.035;
-        const boulder = addMesh(new THREE.DodecahedronGeometry(boulderRadius, 0), mountainBoulderMaterials[i], mountain, false);
-        boulder.position.set(px, 0.44 + (i % 2) * 0.2, pz); boulder.scale.set(1.65, 1.05, 1.18); boulder.rotation.y = angle;
-        addCircleCollider(x + px, z + pz, boulderRadius * 1.3, true, 'solid', 1.35);
+        const distance = mountain.hillRadius * (0.52 + (i % 2) * 0.11);
+        const bx = x + Math.cos(angle) * distance;
+        const bz = z + Math.sin(angle) * distance;
+        if (caves.some(cave => Math.hypot(bx - cave.x, bz - cave.z) < cave.openingRadius + 2.2)) continue;
+        const groundY = getMountainHeightAt(bx, bz);
+        const boulderRadius = 0.2 + (i % 3) * 0.04;
+        const boulder = addMesh(new THREE.DodecahedronGeometry(boulderRadius, 0), mountainBoulderMaterials[i], world, false);
+        boulder.position.set(bx, groundY + 0.23, bz);
+        boulder.scale.set(1.65, 1.05, 1.18);
+        boulder.rotation.y = angle;
+        addCircleCollider(bx, bz, boulderRadius * 1.45, true, 'solid', 1.35, groundY);
       }
-      const pineAngles = [phase + 0.82, phase + 3.85];
-      if (mountainIndex % 2 === 0) pineAngles.push(phase + 5.05);
-      pineAngles.forEach((angle, treeIndex) => {
-        const distance = radius * (1.12 + treeIndex * 0.08);
-        makeMountainPine(x + Math.cos(angle) * distance, z + Math.sin(angle) * distance, 0.84 + (mountainIndex % 3) * 0.06, angle);
-      });
+
+      const treeCount = 7 + mountainIndex % 3;
+      for (let treeIndex = 0; treeIndex < treeCount; treeIndex += 1) {
+        const angle = phase + treeIndex * Math.PI * 2 / treeCount + 0.82;
+        const distance = mountain.hillRadius * (0.42 + (treeIndex % 3) * 0.12);
+        const tx = x + Math.cos(angle) * distance;
+        const tz = z + Math.sin(angle) * distance;
+        if (caves.some(cave => Math.hypot(tx - cave.x, tz - cave.z) < cave.openingRadius + 4.6)) continue;
+        makeMountainPine(tx, tz, 0.82 + (treeIndex % 3) * 0.1, angle, getMountainHeightAt(tx, tz));
+      }
     });
+    makeMountainGrass(mountains);
   }
 
   function makeTree(x, z, scale = 1) {
@@ -1766,7 +1954,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
       bounds.minZ = Math.min(bounds.minZ, z - extentZ); bounds.maxZ = Math.max(bounds.maxZ, z + extentZ);
     };
     roadSegments.forEach(road => include(road.x, road.z, road.width * 0.5, road.depth * 0.5));
-    mountainMapPoints.forEach(mountain => include(mountain.x, mountain.z, mountain.radius * 1.55, mountain.radius * 1.55));
+    mountainMapPoints.forEach(mountain => include(mountain.x, mountain.z, mountain.hillRadius || mountain.radius * 1.55, mountain.hillRadius || mountain.radius * 1.55));
     lakeZones.forEach(lake => include(lake.x, lake.z, lake.rx, lake.rz));
     mapFeatures.forEach(feature => include(feature.x, feature.z, feature.halfX, feature.halfZ, feature.rotation));
     caves.forEach(cave => include(cave.x, cave.z, cave.openingRadius + 2));
@@ -1842,9 +2030,10 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     const flags = Array.isArray(state.keysFound) && state.keysFound.length === 3
       ? state.keysFound.map(Boolean)
       : [false, false, false];
-    if (isPositionBlocked(x, z)) return false;
+    const groundY = getMountainHeightAt(x, z);
+    if (isPositionBlocked(x, z, groundY)) return false;
 
-    player.position.set(x, 0, z); player.rotation.y = rotation; releaseMovement();
+    player.position.set(x, groundY, z); player.rotation.y = rotation; releaseMovement();
     coins = Math.max(0, Math.min(999999, Math.floor(Number.isFinite(Number(state.coins)) ? Number(state.coins) : 0)));
     toolTier = Math.max(0, Math.min(tools.length, Math.floor(Number.isFinite(Number(state.toolTier)) ? Number(state.toolTier) : 0)));
     for (const key of Object.keys(inventory)) {
@@ -2156,14 +2345,15 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     const focusZ = player.position.z + direction.z * (running ? 1.25 : 0.82);
     const divingView = Boolean(activeLake && diving);
     waterMat.opacity = divingView ? 0.42 : 0.86;
-    const targetCameraHeight = cameraHeight + (running ? 1.05 : 0) - (divingView ? 0.9 : 0);
+    const targetCameraHeight = player.position.y + cameraHeight + (running ? 1.05 : 0) - (divingView ? 0.9 : 0);
     const desired = new THREE.Vector3(focusX + 10, targetCameraHeight, focusZ + 11);
     const easedCamera = camera.position.clone().lerp(desired, 1 - Math.exp(-6.5 * dt));
     // Conserva el brazo isométrico estable: recortarlo al tocar una casa baja
     // llevaba la cámara casi al suelo y partía la escena en dos.
     camera.position.copy(easedCamera);
-    camera.lookAt(focusX, 0, focusZ);
-    sun.position.x = player.position.x - 12; sun.position.z = player.position.z + 10;
+    camera.lookAt(focusX, player.position.y, focusZ);
+    sun.position.set(player.position.x - 12, player.position.y + 20, player.position.z + 10);
+    sun.target.position.copy(player.position);
     renderer.render(scene, camera);
   }
   animate();
