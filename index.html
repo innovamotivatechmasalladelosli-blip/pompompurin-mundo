@@ -49,19 +49,11 @@
       </div>
     </header>
 
-    <section id="economy-panel" class="hud economy-panel" aria-label="Bolsa y misión actual" aria-live="polite">
-      <div class="economy-heading"><span>Bolsa</span><strong><span id="coin-count">0</span> monedas</strong></div>
-      <p class="tool-line">Herramienta: <strong id="tool-name">Manos</strong></p>
-      <div class="inventory-grid" aria-label="Materiales reunidos">
-        <span>Tierra <b id="inventory-dirt">0</b></span>
-        <span>Piedra <b id="inventory-stone">0</b></span>
-        <span>Cristal <b id="inventory-crystal">0</b></span>
-      </div>
-      <div class="quest-divider"></div>
-      <span class="quest-kicker">Encargo del pueblo</span>
-      <strong id="quest-title" class="quest-title">Manos a la tierra</strong>
-      <p id="quest-description" class="quest-description">Reúne tierra y habla con Don Tacho para cobrar monedas.</p>
-      <div class="quest-meta"><span id="quest-progress">0 / 3</span><span id="quest-reward">Premio · 8 monedas</span></div>
+    <section id="economy-panel" class="hud inventory-panel" aria-label="Inventario y capacidad" aria-live="polite">
+      <div class="inventory-heading"><strong>Inventario</strong><span><b id="inventory-used">0</b>/<b id="inventory-capacity">8</b> espacios</span></div>
+      <div id="inventory-slots" class="inventory-slots" role="list" aria-label="Espacios de mochila"></div>
+      <div class="inventory-footer"><span id="backpack-status">Mochila básica · mejora con Don Tacho</span><span><b id="coin-count">0</b> monedas · <span id="tool-name">Manos</span></span></div>
+      <span id="inventory-dirt" hidden>0</span><span id="inventory-stone" hidden>0</span><span id="inventory-crystal" hidden>0</span>
     </section>
 
     <aside class="hud needs-panel" aria-label="Estado y hora del mundo">
@@ -120,7 +112,7 @@
 	        <div class="adventure-section-heading"><h3 id="map-heading">Mapa de la aldea</h3><span>N ↑</span></div>
         <canvas id="adventure-map" width="480" height="480" role="img" aria-label="Mapa detallado con caminos, casas, comercios, autos, faroles, vecinos, montañas, lagos, cuevas y el destino de la misión"></canvas>
         <div class="map-legend" aria-label="Símbolos del mapa">
-          <span><i class="legend-player"></i>Tú</span><span><i class="legend-destination"></i>Destino</span><span><i class="legend-house"></i>Casa</span><span><i class="legend-shop"></i>Comercio</span><span><i class="legend-car"></i>Auto</span><span><i class="legend-bin"></i>Cesto</span><span><i class="legend-lamp"></i>Farol</span><span><i class="legend-person"></i>Vecino</span><span><i class="legend-cave"></i>Cueva</span><span><i class="legend-market"></i>Mercado</span>
+          <span><i class="legend-player"></i>Tú</span><span><i class="legend-destination"></i>Destino</span><span><i class="legend-home"></i>Casa de Pompompurin</span><span><i class="legend-house"></i>Casa</span><span><i class="legend-shop"></i>Comercio</span><span><i class="legend-car"></i>Auto</span><span><i class="legend-bin"></i>Cesto</span><span><i class="legend-lamp"></i>Farol</span><span><i class="legend-person"></i>Vecino</span><span><i class="legend-cave"></i>Cueva</span><span><i class="legend-mine"></i>Mina</span><span><i class="legend-trail"></i>Sendero de montaña</span><span><i class="legend-market"></i>Mercado</span>
 	        </div>
 	      </section>
 	      <section class="adventure-quest-card" aria-live="polite" aria-labelledby="adventure-quest-title">
@@ -128,6 +120,7 @@
 	        <h3 id="adventure-quest-title">Manos a la tierra</h3>
 	        <p id="adventure-quest-description">Reúne tierra y habla con Don Tacho.</p>
 	        <div class="adventure-progress"><strong id="adventure-quest-progress">0 / 3</strong><span id="adventure-quest-reward">Premio · 8 monedas</span></div>
+	        <ol id="mission-list" class="mission-list" aria-label="Todas las misiones"></ol>
 	        <p class="adventure-location"><span>Destino</span><strong id="adventure-location">Zona de excavación</strong></p>
 	        <div class="adventure-bag" aria-label="Bolsa">
 	          <span>Monedas <b id="adventure-coins">0</b></span><span>Tierra <b id="adventure-dirt">0</b></span><span>Piedra <b id="adventure-stone">0</b></span><span>Cristal <b id="adventure-crystal">0</b></span>

@@ -11,12 +11,11 @@ const inventoryOutputs = {
   stone: document.querySelector('#inventory-stone'),
   crystal: document.querySelector('#inventory-crystal')
 };
-const questOutputs = {
-  title: document.querySelector('#quest-title'),
-  description: document.querySelector('#quest-description'),
-  progress: document.querySelector('#quest-progress'),
-  reward: document.querySelector('#quest-reward')
-};
+const inventorySlots = document.querySelector('#inventory-slots');
+const inventoryUsed = document.querySelector('#inventory-used');
+const inventoryCapacity = document.querySelector('#inventory-capacity');
+const backpackStatus = document.querySelector('#backpack-status');
+const missionList = document.querySelector('#mission-list');
 const socialPanel = document.querySelector('#social-panel');
 const socialSpeaker = document.querySelector('#social-speaker');
 const socialText = document.querySelector('#social-text');
@@ -57,6 +56,16 @@ const adventureDone = document.querySelector('#adventure-done');
 const adventureMap = document.querySelector('#adventure-map');
 const adventureLocation = document.querySelector('#adventure-location');
 const mapStatus = document.querySelector('#map-status');
+const adventureQuestOutputs = {
+  title: document.querySelector('#adventure-quest-title'),
+  description: document.querySelector('#adventure-quest-description'),
+  progress: document.querySelector('#adventure-quest-progress'),
+  reward: document.querySelector('#adventure-quest-reward'),
+  coins: document.querySelector('#adventure-coins'),
+  dirt: document.querySelector('#adventure-dirt'),
+  stone: document.querySelector('#adventure-stone'),
+  crystal: document.querySelector('#adventure-crystal')
+};
 const SAVE_KEY = 'pompompurin-world-save-v1';
 const DEFAULT_NEEDS = Object.freeze({ health: 100, hunger: 100, thirst: 100 });
 
@@ -111,24 +120,62 @@ function renderEconomy(state = {}) {
   Object.entries(inventoryOutputs).forEach(([key, output]) => {
     if (output) output.textContent = String(Math.max(0, Math.floor(Number(state.inventory?.[key]) || 0)));
   });
+  const capacity = Math.max(8, Math.floor(Number(state.capacity) || 8));
+  const used = Math.max(0, Math.floor(Number(state.used) || 0));
+  if (inventoryUsed) inventoryUsed.textContent = String(used);
+  if (inventoryCapacity) inventoryCapacity.textContent = String(capacity);
+  if (backpackStatus) backpackStatus.textContent = state.backpackOwned ? 'Mochila ampliada' : 'Mochila básica · mejora con Don Tacho';
+  if (inventorySlots) {
+    const contents = [];
+    for (const [key, label, icon] of [['dirt', 'Tierra', 'T'], ['stone', 'Piedra', 'P'], ['crystal', 'Cristal', 'C']]) {
+      const count = Math.max(0, Math.floor(Number(state.inventory?.[key]) || 0));
+      for (let index = 0; index < count; index += 1) contents.push({ key, label, icon });
+    }
+    inventorySlots.replaceChildren();
+    for (let index = 0; index < capacity; index += 1) {
+      const item = contents[index];
+      const slot = document.createElement('span');
+      slot.className = `inventory-slot${item ? ` has-${item.key}` : ''}`;
+      slot.setAttribute('role', 'listitem');
+      slot.setAttribute('aria-label', item ? `${item.label}, espacio ${index + 1}` : `Espacio vacío ${index + 1}`);
+      if (item) {
+        const icon = document.createElement('b');
+        icon.className = 'slot-icon';
+        icon.textContent = item.icon;
+        slot.append(icon);
+      }
+      inventorySlots.append(slot);
+    }
+  }
   const quest = state.quest;
   if (!quest) return;
-  if (questOutputs.title) questOutputs.title.textContent = quest.title || 'Encargo del pueblo';
-  if (questOutputs.description) questOutputs.description.textContent = quest.description || '';
-  if (questOutputs.progress) questOutputs.progress.textContent = quest.progress || '';
-  if (questOutputs.reward) questOutputs.reward.textContent = quest.reward
+  if (adventureQuestOutputs.title) adventureQuestOutputs.title.textContent = quest.title || 'Encargo del pueblo';
+  if (adventureQuestOutputs.description) adventureQuestOutputs.description.textContent = quest.description || '';
+  if (adventureQuestOutputs.progress) adventureQuestOutputs.progress.textContent = quest.progress || '';
+  if (adventureQuestOutputs.reward) adventureQuestOutputs.reward.textContent = quest.reward
     ? `${quest.complete ? 'Cobro' : 'Premio'} · ${quest.reward} monedas`
     : 'Misiones completas';
-  document.querySelector('#adventure-quest-title').textContent = quest.title || 'Encargo del pueblo';
-  document.querySelector('#adventure-quest-description').textContent = quest.description || '';
-  document.querySelector('#adventure-quest-progress').textContent = quest.progress || '';
-  document.querySelector('#adventure-quest-reward').textContent = quest.reward
-    ? `${quest.complete ? 'Cobro' : 'Premio'} · ${quest.reward} monedas`
-    : 'Misiones completas';
-  document.querySelector('#adventure-coins').textContent = String(Math.max(0, Math.floor(Number(state.coins) || 0)));
-  document.querySelector('#adventure-dirt').textContent = String(Math.max(0, Math.floor(Number(state.inventory?.dirt) || 0)));
-  document.querySelector('#adventure-stone').textContent = String(Math.max(0, Math.floor(Number(state.inventory?.stone) || 0)));
-  document.querySelector('#adventure-crystal').textContent = String(Math.max(0, Math.floor(Number(state.inventory?.crystal) || 0)));
+  if (adventureQuestOutputs.coins) adventureQuestOutputs.coins.textContent = String(Math.max(0, Math.floor(Number(state.coins) || 0)));
+  if (adventureQuestOutputs.dirt) adventureQuestOutputs.dirt.textContent = String(Math.max(0, Math.floor(Number(state.inventory?.dirt) || 0)));
+  if (adventureQuestOutputs.stone) adventureQuestOutputs.stone.textContent = String(Math.max(0, Math.floor(Number(state.inventory?.stone) || 0)));
+  if (adventureQuestOutputs.crystal) adventureQuestOutputs.crystal.textContent = String(Math.max(0, Math.floor(Number(state.inventory?.crystal) || 0)));
+  if (missionList) {
+    const statusLabels = { active: 'En curso', ready: 'Lista', complete: 'Completada', locked: 'Después' };
+    missionList.replaceChildren();
+    (state.missions || []).forEach(mission => {
+      const item = document.createElement('li');
+      item.className = `mission-item is-${mission.status || 'locked'}`;
+      const heading = document.createElement('div');
+      heading.className = 'mission-heading';
+      const title = document.createElement('strong'); title.textContent = mission.title || 'Encargo';
+      const stateLabel = document.createElement('span'); stateLabel.textContent = statusLabels[mission.status] || 'Después';
+      heading.append(title, stateLabel);
+      const detail = document.createElement('p'); detail.textContent = `${mission.description || ''} · ${mission.progress || '0 / 0'}`;
+      const destination = document.createElement('small'); destination.textContent = `${mission.target?.label || 'Pueblo'} · premio ${mission.reward || 0} monedas`;
+      item.append(heading, detail, destination);
+      missionList.append(item);
+    });
+  }
   if (adventureModal?.open) renderAdventureMap();
 }
 
@@ -241,6 +288,17 @@ function renderAdventureMap() {
     ctx.strokeStyle = 'rgba(248, 245, 227, .55)'; ctx.lineWidth = 1.2;
     ctx.beginPath(); ctx.moveTo(p.x, p.y - r * 0.72); ctx.lineTo(p.x + r * 0.23, p.y - r * 0.1); ctx.lineTo(p.x - r * 0.12, p.y - r * 0.08); ctx.stroke();
   });
+  (map.trails || []).forEach(trail => {
+    const points = trail.points || [];
+    if (points.length < 2) return;
+    ctx.beginPath();
+    points.forEach((entry, index) => {
+      const p = point(entry.x, entry.z);
+      if (index === 0) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y);
+    });
+    ctx.strokeStyle = 'rgba(71, 91, 77, .42)'; ctx.lineWidth = Math.max(1.4, 2.2 * scale); ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.stroke();
+    ctx.setLineDash([2.5, 2]); ctx.strokeStyle = 'rgba(247, 231, 190, .86)'; ctx.lineWidth = Math.max(0.9, 1.25 * scale); ctx.stroke(); ctx.setLineDash([]);
+  });
   (map.lakes || []).forEach(lake => {
     const p = point(lake.x, lake.z);
     const rx = lake.rx * scale;
@@ -292,14 +350,16 @@ function renderAdventureMap() {
     ctx.beginPath(); ctx.moveTo(corners[0].x, corners[0].y); corners.slice(1).forEach(corner => ctx.lineTo(corner.x, corner.y)); ctx.closePath();
     const isShop = feature.kind === 'shop';
     const isCar = feature.kind === 'car';
-    ctx.fillStyle = isShop ? '#d49a67' : isCar ? (feature.color || '#718a96') : (feature.color || '#b7a58c');
-    ctx.strokeStyle = isShop ? '#805b40' : isCar ? '#435560' : '#62685e';
-    ctx.lineWidth = isShop ? 1.45 : 0.85; ctx.fill(); ctx.stroke();
-    if (isShop || feature.kind === 'house') {
+    const isHome = feature.kind === 'home';
+    ctx.fillStyle = isHome ? '#e8c775' : isShop ? '#d49a67' : isCar ? (feature.color || '#718a96') : (feature.color || '#b7a58c');
+    ctx.strokeStyle = isHome ? '#8b603e' : isShop ? '#805b40' : isCar ? '#435560' : '#62685e';
+    ctx.lineWidth = isHome || isShop ? 1.45 : 0.85; ctx.fill(); ctx.stroke();
+    if (isShop || isHome || feature.kind === 'house') {
       const frontA = localPoint(-halfX * 0.72, halfZ * 0.72);
       const frontB = localPoint(halfX * 0.72, halfZ * 0.72);
-      ctx.strokeStyle = isShop ? '#f2d58e' : 'rgba(255, 248, 226, .82)'; ctx.lineWidth = isShop ? 1.8 : 0.9;
+      ctx.strokeStyle = isHome ? '#fff4ca' : isShop ? '#f2d58e' : 'rgba(255, 248, 226, .82)'; ctx.lineWidth = isShop || isHome ? 1.8 : 0.9;
       ctx.beginPath(); ctx.moveTo(frontA.x, frontA.y); ctx.lineTo(frontB.x, frontB.y); ctx.stroke();
+      if (isHome) { ctx.fillStyle = '#fff5d4'; ctx.beginPath(); ctx.arc(center.x, center.y, 2.2, 0, Math.PI * 2); ctx.fill(); }
     } else if (isCar) {
       const glassA = localPoint(-halfX * 0.46, 0); const glassB = localPoint(halfX * 0.46, 0);
       ctx.strokeStyle = 'rgba(225, 239, 231, .9)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(glassA.x, glassA.y); ctx.lineTo(glassB.x, glassB.y); ctx.stroke();
@@ -312,6 +372,23 @@ function renderAdventureMap() {
     const p = point(cave.x, cave.z);
     ctx.fillStyle = cave.resourceTaken ? 'rgba(103, 125, 119, .42)' : '#46858a';
     ctx.beginPath(); ctx.arc(p.x, p.y, 3.1, Math.PI, 0); ctx.lineTo(p.x + 3.1, p.y + 2.2); ctx.lineTo(p.x - 3.1, p.y + 2.2); ctx.closePath(); ctx.fill();
+  });
+  (map.miningSites || []).forEach(site => {
+    const p = point(site.x, site.z);
+    ctx.fillStyle = site.phase === 'depleted' ? 'rgba(74, 79, 78, .48)' : '#394b50';
+    ctx.strokeStyle = '#f3e4c2'; ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.arc(p.x, p.y, 3.4, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    const path = Array.isArray(site.tunnelPath) && site.tunnelPath.length > 1
+      ? site.tunnelPath.map(({ x, z }) => point(x, z))
+      : site.tunnelEnd ? [p, point(site.tunnelEnd.x, site.tunnelEnd.z)] : [];
+    if (path.length > 1) {
+      ctx.strokeStyle = 'rgba(63, 111, 105, .82)'; ctx.lineWidth = Math.max(1.2, 1.6 * scale); ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(path[0].x, path[0].y);
+      path.slice(1).forEach(sample => ctx.lineTo(sample.x, sample.y));
+      ctx.stroke();
+      const end = path[path.length - 1];
+      ctx.fillStyle = '#e9cf94'; ctx.beginPath(); ctx.arc(end.x, end.y, 1.7, 0, Math.PI * 2); ctx.fill();
+    }
   });
   if (map.target) {
     const destination = point(map.target.x, map.target.z);
