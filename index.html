@@ -36,12 +36,17 @@
       </div>
     </header>
 
-    <section class="hud guide-card" aria-label="Instrucciones">
-      <p class="guide-title">Una noche para explorar</p>
-      <p>Recorre los senderos, escarba donde quieras y encuentra las tres llaves.</p>
-      <div class="legend" aria-label="Leyenda de controles">
-        <span><b class="keycap">WASD</b> / <b class="keycap">← ↑ ↓ →</b> mover</span>
-        <span><b class="keycap">Espacio</b> / <b class="keycap">E</b> escarbar</span>
+    <section id="guide-card" class="hud guide-card" aria-label="Instrucciones">
+      <p class="guide-title">Explora la aldea</p>
+      <p class="desktop-guide">Encuentra las tres llaves ocultas y abre el cofre.</p>
+      <p class="mobile-guide">Arrastra el control para moverte; toca Escarbar para buscar.</p>
+      <div class="legend desktop-legend" aria-label="Controles de teclado">
+        <span><b class="keycap">WASD</b> o flechas · mover</span>
+        <span><b class="keycap">Espacio</b> o <b class="keycap">E</b> · escarbar</span>
+      </div>
+      <div class="legend mobile-legend" aria-label="Controles táctiles">
+        <span>Arrastra el stick · mover</span>
+        <span><b class="keycap">Escarbar</b> · buscar</span>
       </div>
     </section>
 
@@ -53,6 +58,10 @@
     </div>
 
     <div class="touch-controls" aria-label="Controles táctiles">
+      <div id="move-joystick" class="move-joystick" role="application" aria-label="Arrastra el control circular para mover a Pompompurin">
+        <span class="joystick-ring" aria-hidden="true"></span>
+        <span id="joystick-thumb" class="joystick-thumb" aria-hidden="true"></span>
+      </div>
       <div class="d-pad" role="group" aria-label="Mover a Pompompurin">
         <button class="control-button up" data-direction="up" type="button" aria-label="Mover arriba">↑</button>
         <button class="control-button left" data-direction="left" type="button" aria-label="Mover a la izquierda">←</button>

@@ -54,6 +54,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
   let walkBlend = 0;
   let visualBaseY = 0;
   const held = { up: false, down: false, left: false, right: false };
+  const analogMove = new THREE.Vector2();
   const keysFound = [false, false, false];
   const keySpots = [
     new THREE.Vector3(-4.5, 0, -2.8),
@@ -427,13 +428,18 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
   }
 
   function directionVector() {
-    const v = new THREE.Vector3();
-    // Las flechas siguen los ejes de la pantalla, no los ejes diagonales del mundo.
-    if (held.left) { v.x -= 1; v.z += 1; }
-    if (held.right) { v.x += 1; v.z -= 1; }
-    if (held.up) { v.x -= 1; v.z -= 1; }
-    if (held.down) { v.x += 1; v.z += 1; }
-    return v.normalize();
+    const horizontal = (held.right ? 1 : 0) - (held.left ? 1 : 0) + analogMove.x;
+    const vertical = (held.down ? 1 : 0) - (held.up ? 1 : 0) + analogMove.y;
+    // El joystick usa los ejes de pantalla; se convierten a la cámara isométrica.
+    return new THREE.Vector3(horizontal + vertical, 0, -horizontal + vertical);
+  }
+
+  function setMovementVector(x, y) {
+    if (won) { analogMove.set(0, 0); return; }
+    analogMove.set(
+      Math.max(-1, Math.min(1, Number(x) || 0)),
+      Math.max(-1, Math.min(1, Number(y) || 0))
+    );
   }
 
   function move(direction, active) {
@@ -446,7 +452,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     if (held[key] && !wasHeld) onSound('ui');
     // Un toque breve debe funcionar incluso cuando el teléfono dibuja pocos fotogramas.
     if (held[key] && !wasHeld && !won) {
-      const step = directionVector();
+      const step = directionVector().normalize();
       if (step.lengthSq()) {
         player.position.addScaledVector(step, 0.32);
         player.rotation.y = Math.atan2(step.x, step.z);
@@ -513,6 +519,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
 
   function releaseMovement() {
     Object.keys(held).forEach(k => { held[k] = false; });
+    analogMove.set(0, 0);
   }
 
   function onKey(event, active) {
@@ -566,11 +573,13 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
   function animate(now = 0) {
     requestAnimationFrame(animate);
     const dt = Math.min((now - lastTime) / 1000 || 0, 0.2); lastTime = now;
-    const direction = directionVector();
-    const moving = direction.lengthSq() > 0;
+    const movement = directionVector();
+    const movementStrength = Math.min(1, movement.length());
+    const moving = movementStrength > 0.05;
+    const direction = moving ? movement.clone().normalize() : movement;
     if (moving && !won) {
       const speed = 3.7;
-      player.position.addScaledVector(direction, speed * dt);
+      player.position.addScaledVector(direction, speed * dt * movementStrength);
       player.rotation.y = Math.atan2(direction.x, direction.z);
       walkBlend = Math.min(1, walkBlend + dt * 7);
     } else walkBlend = Math.max(0, walkBlend - dt * 7);
@@ -652,7 +661,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
   animate();
 
   return {
-    move, dig, reset,
+    move, dig, reset, setMovementVector,
     getState: () => ({ x: player.position.x, z: player.position.z, keys: keysFound.filter(Boolean).length, won })
   };
 }

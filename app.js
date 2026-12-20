@@ -13,6 +13,9 @@ const resetButton = document.querySelector('#reset-button');
 const soundToggle = document.querySelector('#sound-toggle');
 const soundIcon = document.querySelector('#sound-icon');
 const soundLabel = document.querySelector('#sound-label');
+const guideCard = document.querySelector('#guide-card');
+const joystick = document.querySelector('#move-joystick');
+const joystickThumb = document.querySelector('#joystick-thumb');
 const movementButtons = [...document.querySelectorAll('[data-direction]')];
 const orientationLock = document.querySelector('#orientation-lock');
 const landscapeButton = document.querySelector('#landscape-button');
@@ -20,10 +23,15 @@ const orientationHelp = document.querySelector('#orientation-help');
 
 let world = null;
 let statusTimer = null;
+let guideTimer = null;
+let guideFadeTimer = null;
+let joystickPointerId = null;
 const heldDirections = new Set();
 const releaseTimers = new Map();
 const pressTimes = new Map();
 const MIN_TAP_MOVE_MS = 280;
+const GUIDE_VISIBLE_MS = 10000;
+const GUIDE_FADE_MS = 1200;
 let orientationFrame = 0;
 let dispatchingResize = false;
 const mobilePortraitQuery = window.matchMedia('(orientation: portrait) and (max-width: 900px) and (pointer: coarse)');
@@ -51,6 +59,33 @@ function setProgress(value) {
   progress.textContent = `${count} / 3`;
 }
 
+function showGuideBriefly() {
+  if (!guideCard) return;
+  window.clearTimeout(guideTimer);
+  window.clearTimeout(guideFadeTimer);
+  guideCard.hidden = false;
+  guideCard.classList.remove('is-fading');
+  guideTimer = window.setTimeout(() => {
+    guideCard.classList.add('is-fading');
+    guideFadeTimer = window.setTimeout(() => {
+      guideCard.hidden = true;
+      guideCard.classList.remove('is-fading');
+    }, GUIDE_FADE_MS);
+  }, GUIDE_VISIBLE_MS);
+}
+
+function resetJoystick(releaseCapture = true) {
+  const pointerId = joystickPointerId;
+  joystickPointerId = null;
+  joystick?.classList.remove('is-active');
+  joystickThumb?.style.setProperty('--stick-x', '0px');
+  joystickThumb?.style.setProperty('--stick-y', '0px');
+  world?.setMovementVector?.(0, 0);
+  if (releaseCapture && pointerId !== null && joystick?.hasPointerCapture?.(pointerId)) {
+    try { joystick.releasePointerCapture(pointerId); } catch (_) { /* pointer already released */ }
+  }
+}
+
 function stopAllMovement() {
   releaseTimers.forEach(timer => window.clearTimeout(timer));
   releaseTimers.clear();
@@ -60,6 +95,7 @@ function stopAllMovement() {
   }
   heldDirections.clear();
   movementButtons.forEach(button => button.classList.remove('is-held'));
+  resetJoystick();
 }
 
 function startMoving(button) {
@@ -98,6 +134,34 @@ function stopMoving(button) {
   else release();
 }
 
+function updateJoystick(event) {
+  if (!joystick || !world?.setMovementVector) return;
+  const rect = joystick.getBoundingClientRect();
+  const centerX = rect.left + rect.width / 2;
+  const centerY = rect.top + rect.height / 2;
+  const maxTravel = Math.min(rect.width, rect.height) * 0.25;
+  let dx = event.clientX - centerX;
+  let dy = event.clientY - centerY;
+  const distance = Math.hypot(dx, dy);
+  if (distance > maxTravel) {
+    const scale = maxTravel / distance;
+    dx *= scale;
+    dy *= scale;
+  }
+  let x = dx / maxTravel;
+  let y = dy / maxTravel;
+  if (Math.hypot(x, y) < 0.16) x = y = 0;
+  joystickThumb.style.setProperty('--stick-x', `${dx}px`);
+  joystickThumb.style.setProperty('--stick-y', `${dy}px`);
+  world.setMovementVector(x, y);
+}
+
+function finishJoystick(event) {
+  if (joystickPointerId === null) return;
+  if (event?.pointerId !== undefined && event.pointerId !== joystickPointerId) return;
+  resetJoystick(false);
+}
+
 function dig() {
   if (!world) return;
   soundKit.unlock();
@@ -130,9 +194,10 @@ function bootWorld() {
         status.classList.add('visible');
         window.clearTimeout(statusTimer);
         statusTimer = window.setTimeout(() => status.classList.remove('visible'), 3600);
+        showGuideBriefly();
       }
     });
-    if (!world || typeof world.move !== 'function' || typeof world.dig !== 'function') {
+    if (!world || typeof world.move !== 'function' || typeof world.dig !== 'function' || typeof world.setMovementVector !== 'function') {
       throw new Error('La interfaz del mundo no está disponible.');
     }
     window.pompompurin = world;
@@ -194,6 +259,25 @@ movementButtons.forEach(button => {
   button.addEventListener('pointercancel', () => stopMoving(button));
   button.addEventListener('lostpointercapture', () => stopMoving(button));
 });
+
+joystick?.addEventListener('pointerdown', event => {
+  if (event.pointerType === 'mouse' && event.button !== 0) return;
+  event.preventDefault();
+  joystickPointerId = event.pointerId;
+  joystick.setPointerCapture?.(event.pointerId);
+  joystick.classList.add('is-active');
+  soundKit.unlock();
+  soundKit.play('ui');
+  updateJoystick(event);
+});
+joystick?.addEventListener('pointermove', event => {
+  if (event.pointerId !== joystickPointerId) return;
+  event.preventDefault();
+  updateJoystick(event);
+});
+joystick?.addEventListener('pointerup', finishJoystick);
+joystick?.addEventListener('pointercancel', finishJoystick);
+joystick?.addEventListener('lostpointercapture', finishJoystick);
 
 landscapeButton.addEventListener('click', requestLandscape);
 soundToggle.addEventListener('click', () => {
