@@ -50,6 +50,13 @@ const saveStatus = document.querySelector('#save-status');
 const exportSaveButton = document.querySelector('#export-save-button');
 const importSaveButton = document.querySelector('#import-save-button');
 const importSaveFile = document.querySelector('#import-save-file');
+const adventureButton = document.querySelector('#adventure-button');
+const adventureModal = document.querySelector('#adventure-modal');
+const adventureClose = document.querySelector('#adventure-close');
+const adventureDone = document.querySelector('#adventure-done');
+const adventureMap = document.querySelector('#adventure-map');
+const adventureLocation = document.querySelector('#adventure-location');
+const mapStatus = document.querySelector('#map-status');
 const SAVE_KEY = 'pompompurin-world-save-v1';
 const DEFAULT_NEEDS = Object.freeze({ health: 100, hunger: 100, thirst: 100 });
 
@@ -62,6 +69,8 @@ let introTimer = null;
 let introFadeTimer = null;
 let joystickPointerId = null;
 let runButtonActive = false;
+let currentPromptType = 'dig';
+let mapRefreshInterval = 0;
 const heldDirections = new Set();
 const releaseTimers = new Map();
 const pressTimes = new Map();
@@ -110,6 +119,17 @@ function renderEconomy(state = {}) {
   if (questOutputs.reward) questOutputs.reward.textContent = quest.reward
     ? `${quest.complete ? 'Cobro' : 'Premio'} · ${quest.reward} monedas`
     : 'Misiones completas';
+  document.querySelector('#adventure-quest-title').textContent = quest.title || 'Encargo del pueblo';
+  document.querySelector('#adventure-quest-description').textContent = quest.description || '';
+  document.querySelector('#adventure-quest-progress').textContent = quest.progress || '';
+  document.querySelector('#adventure-quest-reward').textContent = quest.reward
+    ? `${quest.complete ? 'Cobro' : 'Premio'} · ${quest.reward} monedas`
+    : 'Misiones completas';
+  document.querySelector('#adventure-coins').textContent = String(Math.max(0, Math.floor(Number(state.coins) || 0)));
+  document.querySelector('#adventure-dirt').textContent = String(Math.max(0, Math.floor(Number(state.inventory?.dirt) || 0)));
+  document.querySelector('#adventure-stone').textContent = String(Math.max(0, Math.floor(Number(state.inventory?.stone) || 0)));
+  document.querySelector('#adventure-crystal').textContent = String(Math.max(0, Math.floor(Number(state.inventory?.crystal) || 0)));
+  if (adventureModal?.open) renderAdventureMap();
 }
 
 function renderSocial(encounter = {}) {
@@ -130,6 +150,7 @@ function renderSocial(encounter = {}) {
 }
 
 function updateInteractionPrompt(prompt = {}) {
+  currentPromptType = prompt.type || 'dig';
   if (prompt.label) {
     const label = digButton?.querySelector('.action-label');
     if (label) label.textContent = prompt.label;
@@ -138,7 +159,7 @@ function updateInteractionPrompt(prompt = {}) {
   const isNearby = Boolean(prompt.label && !['Excavar', 'Bucear', 'Subir'].includes(prompt.label));
   if (interactionHint) {
     interactionHint.hidden = !isNearby;
-    interactionHint.textContent = isNearby ? `${coarsePointerQuery.matches ? 'Toca Escarbar' : 'Espacio / E'} · ${prompt.label}` : '';
+    interactionHint.textContent = isNearby ? `${coarsePointerQuery.matches ? `Toca ${prompt.label}` : 'Espacio / E'} · ${prompt.label}` : '';
   }
 }
 
@@ -166,6 +187,115 @@ function updateEnvironment(state = {}) {
     weatherState.classList.toggle('is-rain', state.weatherType === 'rain');
     weatherState.classList.toggle('is-tornado', state.weatherType === 'tornado');
   }
+}
+
+function renderAdventureMap() {
+  if (!adventureMap || !world?.getMapState) return;
+  const map = world.getMapState();
+  if (!map) return;
+  const rect = adventureMap.getBoundingClientRect();
+  const size = Math.max(180, Math.min(rect.width || 420, rect.height || rect.width || 420));
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  if (adventureMap.width !== Math.round(size * dpr) || adventureMap.height !== Math.round(size * dpr)) {
+    adventureMap.width = Math.round(size * dpr);
+    adventureMap.height = Math.round(size * dpr);
+  }
+  const ctx = adventureMap.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, size, size);
+  ctx.fillStyle = '#e8e0cc';
+  ctx.fillRect(0, 0, size, size);
+  const inset = 15;
+  const min = -190;
+  const span = 380;
+  const point = (x, z) => ({ x: inset + ((x - min) / span) * (size - inset * 2), y: inset + ((z - min) / span) * (size - inset * 2) });
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(inset, inset, size - inset * 2, size - inset * 2);
+  ctx.clip();
+  ctx.fillStyle = '#d7e0d2';
+  ctx.fillRect(inset, inset, size - inset * 2, size - inset * 2);
+  ctx.strokeStyle = 'rgba(78, 93, 89, .12)';
+  ctx.lineWidth = 1;
+  for (let grid = -150; grid <= 150; grid += 30) {
+    const vertical = point(grid, 0).x;
+    const horizontal = point(0, grid).y;
+    ctx.beginPath(); ctx.moveTo(vertical, inset); ctx.lineTo(vertical, size - inset); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(inset, horizontal); ctx.lineTo(size - inset, horizontal); ctx.stroke();
+  }
+  (map.mountains || []).forEach((mountain, i) => {
+    const p = point(mountain.x, mountain.z);
+    const r = Math.max(8, (mountain.radius / span) * size * 1.55);
+    ctx.fillStyle = i % 3 === 0 ? 'rgba(101, 117, 121, .32)' : 'rgba(124, 137, 138, .24)';
+    ctx.beginPath(); ctx.moveTo(p.x, p.y - r); ctx.lineTo(p.x + r * 0.82, p.y + r * 0.55); ctx.lineTo(p.x - r * 0.86, p.y + r * 0.55); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = 'rgba(248, 245, 227, .55)'; ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.moveTo(p.x, p.y - r * 0.72); ctx.lineTo(p.x + r * 0.23, p.y - r * 0.1); ctx.lineTo(p.x - r * 0.12, p.y - r * 0.08); ctx.stroke();
+  });
+  (map.lakes || []).forEach(lake => {
+    const p = point(lake.x, lake.z);
+    const rx = (lake.rx / span) * size;
+    const rz = (lake.rz / span) * size;
+    ctx.fillStyle = 'rgba(98, 163, 170, .64)';
+    ctx.strokeStyle = 'rgba(66, 127, 139, .7)'; ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.ellipse(p.x, p.y, rx, rz, -0.12, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  });
+  (map.roads || []).forEach(road => {
+    const a = point(road.x - road.width / 2, road.z - road.depth / 2);
+    const b = point(road.x + road.width / 2, road.z + road.depth / 2);
+    const left = Math.min(a.x, b.x);
+    const top = Math.min(a.y, b.y);
+    const width = Math.max(1, Math.abs(b.x - a.x));
+    const height = Math.max(1, Math.abs(b.y - a.y));
+    ctx.fillStyle = 'rgba(131, 120, 105, .78)';
+    ctx.fillRect(left, top, width, height);
+    ctx.strokeStyle = 'rgba(238, 222, 190, .86)'; ctx.lineWidth = 0.8;
+    ctx.strokeRect(left, top, width, height);
+  });
+  const plaza = point(0, -1);
+  ctx.fillStyle = '#b6a88d'; ctx.strokeStyle = '#f5edd9'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(plaza.x, plaza.y, (15.4 / span) * size, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#7f9b83'; ctx.beginPath(); ctx.arc(plaza.x, plaza.y, 3, 0, Math.PI * 2); ctx.fill();
+  const market = point(map.merchant.x, map.merchant.z);
+  ctx.fillStyle = '#596c68'; ctx.fillRect(market.x - 4, market.y - 4, 8, 8);
+  ctx.fillStyle = '#f1c66f'; ctx.beginPath(); ctx.moveTo(market.x - 5, market.y - 4); ctx.lineTo(market.x, market.y - 8); ctx.lineTo(market.x + 5, market.y - 4); ctx.closePath(); ctx.fill();
+  (map.caves || []).forEach(cave => {
+    const p = point(cave.x, cave.z);
+    ctx.fillStyle = cave.resourceTaken ? 'rgba(103, 125, 119, .42)' : '#46858a';
+    ctx.beginPath(); ctx.arc(p.x, p.y, 3.1, Math.PI, 0); ctx.lineTo(p.x + 3.1, p.y + 2.2); ctx.lineTo(p.x - 3.1, p.y + 2.2); ctx.closePath(); ctx.fill();
+  });
+  if (map.target) {
+    const destination = point(map.target.x, map.target.z);
+    const playerPoint = point(map.player.x, map.player.z);
+    ctx.save(); ctx.setLineDash([3, 5]); ctx.strokeStyle = 'rgba(205, 155, 73, .78)'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(playerPoint.x, playerPoint.y); ctx.lineTo(destination.x, destination.y); ctx.stroke(); ctx.restore();
+    ctx.fillStyle = '#d39e49'; ctx.strokeStyle = '#fff7dc'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(destination.x, destination.y - 7); ctx.lineTo(destination.x + 7, destination.y); ctx.lineTo(destination.x, destination.y + 7); ctx.lineTo(destination.x - 7, destination.y); ctx.closePath(); ctx.fill(); ctx.stroke();
+    if (adventureLocation) adventureLocation.textContent = map.target.label;
+  } else if (adventureLocation) adventureLocation.textContent = 'Explora a tu ritmo';
+  const playerPoint = point(map.player.x, map.player.z);
+  const heading = Number(map.player.rotation) || 0;
+  ctx.fillStyle = 'rgba(41, 55, 69, .18)'; ctx.beginPath(); ctx.arc(playerPoint.x, playerPoint.y, 8, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#fff7dc'; ctx.strokeStyle = '#d39e49'; ctx.lineWidth = 2.5;
+  ctx.beginPath(); ctx.arc(playerPoint.x, playerPoint.y, 5.2, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  ctx.strokeStyle = '#263349'; ctx.lineWidth = 1.7; ctx.beginPath(); ctx.moveTo(playerPoint.x, playerPoint.y); ctx.lineTo(playerPoint.x + Math.sin(heading) * 10, playerPoint.y + Math.cos(heading) * 10); ctx.stroke();
+  ctx.restore();
+  ctx.strokeStyle = 'rgba(80, 91, 83, .4)'; ctx.lineWidth = 1; ctx.strokeRect(inset, inset, size - inset * 2, size - inset * 2);
+  if (mapStatus) mapStatus.textContent = `Tu posición: ${Math.round(map.player.x)}, ${Math.round(map.player.z)} · ${map.target ? `Destino: ${map.target.label}` : 'Sin misión pendiente'}`;
+}
+
+function openAdventure() {
+  if (!adventureModal || adventureModal.open) return;
+  stopAllMovement();
+  world?.setInputPaused?.(true);
+  adventureModal.showModal();
+  adventureButton?.setAttribute('aria-expanded', 'true');
+  renderAdventureMap();
+  window.clearInterval(mapRefreshInterval);
+  mapRefreshInterval = window.setInterval(renderAdventureMap, 420);
+}
+
+function closeAdventure() {
+  if (adventureModal?.open) adventureModal.close();
 }
 
 function currentSnapshot() {
@@ -422,7 +552,12 @@ function finishJoystick(event) {
 function dig() {
   if (!world) return;
   soundKit.unlock();
-  world.dig();
+  if (currentPromptType === 'talk' || currentPromptType === 'merchant') {
+    world.talk?.();
+    return;
+  }
+  if (typeof world.interact === 'function') world.interact();
+  else world.dig();
 }
 
 function openVictory() {
@@ -556,6 +691,15 @@ joystick?.addEventListener('pointercancel', finishJoystick);
 joystick?.addEventListener('lostpointercapture', finishJoystick);
 
 landscapeButton.addEventListener('click', requestLandscape);
+adventureButton?.addEventListener('click', openAdventure);
+adventureClose?.addEventListener('click', closeAdventure);
+adventureDone?.addEventListener('click', closeAdventure);
+adventureModal?.addEventListener('close', () => {
+  window.clearInterval(mapRefreshInterval);
+  adventureButton?.setAttribute('aria-expanded', 'false');
+  world?.setInputPaused?.(false);
+  adventureButton?.focus();
+});
 soundToggle.addEventListener('click', () => {
   const next = !soundKit.isEnabled();
   soundKit.setEnabled(next);
@@ -606,13 +750,17 @@ socialPanel?.addEventListener('click', event => {
   soundKit.unlock();
   soundKit.play('ui');
   if (actionId === 'close') {
+    world?.socialAction?.('close');
     socialPanel.hidden = true;
     return;
   }
   world?.socialAction?.(actionId);
 });
 document.addEventListener('keydown', event => {
-  if (event.key === 'Escape' && socialPanel && !socialPanel.hidden) socialPanel.hidden = true;
+  if (event.key === 'Escape' && socialPanel && !socialPanel.hidden) {
+    world?.socialAction?.('close');
+    socialPanel.hidden = true;
+  }
 });
 retry.addEventListener('click', () => {
   soundKit.unlock();

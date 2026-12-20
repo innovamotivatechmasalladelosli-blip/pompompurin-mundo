@@ -82,6 +82,8 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     new THREE.Vector3(0.8, 0, 5.4)
   ];
   const chestSpot = new THREE.Vector3(0, 0, 8.6);
+  const digZone = { x: 96, z: 120, label: 'Afloramiento del sendero' };
+  const merchantSpot = new THREE.Vector3(-18, 0, -12.95);
   const lakeZones = [
     { x: -88, z: -20, rx: 14, rz: 10.5, name: 'Laguna oeste' },
     { x: 88, z: -20, rx: 14, rz: 10.5, name: 'Laguna este' },
@@ -118,6 +120,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
   const fountainDrops = [];
   const flowers = [];
   const caves = [];
+  const mountainMapPoints = [];
   const miningSites = new Map();
   const miningPatches = [];
   let visualBaseScale = new THREE.Vector3(1, 1, 1);
@@ -147,6 +150,8 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
   const inventory = { dirt: 0, stone: 0, crystal: 0 };
   let questStage = 0;
   let currentActionPrompt = '';
+  let socialConversationOpen = false;
+  let inputPaused = false;
   let nextPromptAt = 0;
   let nextLampSelectionAt = 0;
   let activeLampLights = new Set();
@@ -326,14 +331,14 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     return mesh;
   }
 
-  function addCircleCollider(x, z, radius, active = true, collisionRole = 'solid') {
-    const collider = { kind: 'circle', x, z, radius, active, collisionRole };
+  function addCircleCollider(x, z, radius, active = true, collisionRole = 'solid', height = 3.8) {
+    const collider = { kind: 'circle', x, z, radius, active, collisionRole, height };
     colliders.push(collider);
     return collider;
   }
 
-  function addHouseCollider(x, z, halfX, halfZ, rotation) {
-    const collider = { kind: 'box', x, z, halfX, halfZ, rotation, active: true };
+  function addHouseCollider(x, z, halfX, halfZ, rotation, height = 4.5) {
+    const collider = { kind: 'box', x, z, halfX, halfZ, rotation, active: true, height };
     colliders.push(collider);
     return collider;
   }
@@ -364,17 +369,69 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     return false;
   }
 
+  function isCameraPointBlocked(x, z, y) {
+    const clearance = 0.42;
+    for (const obstacle of colliders) {
+      if (obstacle.active === false || y > (obstacle.height ?? 3.8) + clearance) continue;
+      if (obstacle.kind === 'circle') {
+        if (obstacle.mountainId !== undefined) {
+          const caveMouth = caves.find(entry => entry.mountainIndex === obstacle.mountainId && Math.hypot(x - entry.x, z - entry.z) < entry.openingRadius);
+          if (caveMouth) continue;
+        }
+        const reach = obstacle.radius + clearance;
+        if ((x - obstacle.x) ** 2 + (z - obstacle.z) ** 2 < reach * reach) return true;
+        continue;
+      }
+      const dx = x - obstacle.x;
+      const dz = z - obstacle.z;
+      const cos = Math.cos(obstacle.rotation);
+      const sin = Math.sin(obstacle.rotation);
+      const localX = dx * cos - dz * sin;
+      const localZ = dx * sin + dz * cos;
+      const nearestX = Math.max(-obstacle.halfX, Math.min(obstacle.halfX, localX));
+      const nearestZ = Math.max(-obstacle.halfZ, Math.min(obstacle.halfZ, localZ));
+      if ((localX - nearestX) ** 2 + (localZ - nearestZ) ** 2 < clearance ** 2) return true;
+    }
+    return false;
+  }
+
+  function resolveCameraBoom(target, desired) {
+    const offset = desired.clone().sub(target);
+    const length = offset.length();
+    if (length < 1e-6) return desired;
+    const direction = offset.multiplyScalar(1 / length);
+    for (let distance = 0.55; distance < length; distance += 0.42) {
+      const point = target.clone().addScaledVector(direction, distance);
+      if (isCameraPointBlocked(point.x, point.z, point.y)) {
+        return target.clone().addScaledVector(direction, Math.max(1.15, distance - 0.78));
+      }
+    }
+    return desired;
+  }
+
   function movePlayerBy(dx, dz) {
     const distance = Math.hypot(dx, dz);
     if (distance < 1e-8) return;
-    const steps = Math.max(1, Math.ceil(distance / 0.22));
+    const steps = Math.max(1, Math.ceil(distance / 0.14));
     const stepX = dx / steps;
     const stepZ = dz / steps;
     let x = player.position.x;
     let z = player.position.z;
     for (let i = 0; i < steps; i += 1) {
-      if (!isPositionBlocked(x + stepX, z)) x += stepX;
-      if (!isPositionBlocked(x, z + stepZ)) z += stepZ;
+      const nextX = x + stepX;
+      const nextZ = z + stepZ;
+      if (!isPositionBlocked(nextX, nextZ)) {
+        x = nextX;
+        z = nextZ;
+        continue;
+      }
+      const canSlideX = !isPositionBlocked(nextX, z);
+      const canSlideZ = !isPositionBlocked(x, nextZ);
+      if (canSlideX && canSlideZ) {
+        if (Math.abs(stepX) >= Math.abs(stepZ)) x = nextX;
+        else z = nextZ;
+      } else if (canSlideX) x = nextX;
+      else if (canSlideZ) z = nextZ;
     }
     player.position.x = x;
     player.position.z = z;
@@ -496,7 +553,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
 
   function makeFountain(x, z) {
     const fountain = new THREE.Group(); fountain.position.set(x, 0, z); world.add(fountain);
-    addCircleCollider(x, z, 2.55);
+    addCircleCollider(x, z, 2.55, true, 'solid', 2.5);
     const stone = mat(0x87969a);
     const base = addMesh(new THREE.CylinderGeometry(2.32, 2.5, 0.35, 32), stone, fountain); base.position.y = 0.19;
     const basin = addMesh(new THREE.CylinderGeometry(2.04, 2.16, 0.42, 32, 1, true), mat(0x70858a), fountain); basin.position.y = 0.49;
@@ -518,7 +575,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
 
   function makeLamp(x, z, phase = 0, baseIntensity = 1.02) {
     const lamp = new THREE.Group(); lamp.position.set(x, 0, z); world.add(lamp);
-    addCircleCollider(x, z, 0.32);
+    addCircleCollider(x, z, 0.2, true, 'solid', 2.7);
     const iron = mat(0x343d52);
     const post = addMesh(new THREE.CylinderGeometry(0.055, 0.09, 2.22, 7), iron, lamp); post.position.y = 1.11;
     const base = addMesh(new THREE.CylinderGeometry(0.22, 0.28, 0.18, 8), mat(0x56606c), lamp); base.position.y = 0.09;
@@ -593,7 +650,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
 
   function makeCar(x, z, color, rotation = 0) {
     const car = new THREE.Group(); car.position.set(x, 0, z); car.rotation.y = rotation; world.add(car);
-    addHouseCollider(x, z, 1.08, 1.86, rotation);
+    addHouseCollider(x, z, 1.08, 1.86, rotation, 1.8);
     const bodyMaterial = mat(color);
     const trim = mat(0x39434b);
     const glass = new THREE.MeshStandardMaterial({ color: 0x9bb4b6, roughness: 0.32, metalness: 0.08, transparent: true, opacity: 0.86 });
@@ -639,7 +696,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
       const next = route.points[(i + 1) % route.points.length];
       return Math.hypot(next[0] - point[0], next[1] - point[1]);
     });
-    const collider = addCircleCollider(x, z, 0.43, true, 'villager');
+    const collider = addCircleCollider(x, z, 0.26, true, 'villager', 1.65);
     const baseSpeed = profile.role === 'comerciante' ? 0.26 : 0.58 + (phase % 3) * 0.09;
     villagers.push({
       person, route: route.points, lengths, total: lengths.reduce((sum, length) => sum + length, 0),
@@ -661,7 +718,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
       const box = addMesh(new THREE.BoxGeometry(0.62, 0.42, 0.56), crate, stall); box.position.set(px, 1.18, 0.26); box.rotation.y = px > 0 ? -0.12 : 0.12;
     });
     const sign = makeLabel('Mercado', '#fff1d2'); sign.position.set(0, 2.62, -0.5); sign.scale.set(1.7, 0.5, 1); stall.add(sign);
-    addHouseCollider(x, z - 0.15, 1.75, 0.78, 0);
+    addHouseCollider(x, z - 0.15, 1.75, 0.78, 0, 2.6);
   }
 
   function populateVillageLife() {
@@ -689,11 +746,12 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     for (let i = 0; i < 18; i += 1) {
       makeVillager(0, 0, villagerColors[i % villagerColors.length], routes[i % routes.length], i * 19.4, { name: names[i], role: ['jardinera', 'cartero', 'pescador', 'panadera'][i % 4] });
     }
-    makeMerchantStall(-18, -16);
-    makeVillager(-18, -12.95, { body: 0x9b7959, skin: 0xe4bd97, hair: 0x493e39, accent: 0xd9a36c }, { points: [[-18, -12.95], [-17.25, -12.95], [-18, -12.95]] }, 0, { name: 'Don Tacho', role: 'comerciante' });
+    makeMerchantStall(merchantSpot.x, merchantSpot.z - 3.05);
+    makeVillager(merchantSpot.x, merchantSpot.z, { body: 0x9b7959, skin: 0xe4bd97, hair: 0x493e39, accent: 0xd9a36c }, { points: [[merchantSpot.x, merchantSpot.z], [merchantSpot.x + 0.75, merchantSpot.z], [merchantSpot.x, merchantSpot.z]] }, 0, { name: 'Don Tacho', role: 'comerciante' });
   }
 
   function updateVillagers(dt) {
+    if (socialConversationOpen || inputPaused) return;
     villagers.forEach(villager => {
       if (worldTimeSeconds >= villager.thinkAt) {
         const gameMinutes = (360 + worldTimeSeconds * 3) % 1440;
@@ -786,7 +844,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
       const px = Math.cos(angle) * (rx + 0.62); const pz = Math.sin(angle) * (rz + 0.62);
       const stone = addMesh(new THREE.DodecahedronGeometry(0.43 + (i % 3) * 0.09, 0), shoreRockMats[i % shoreRockMats.length], lakeGroup, false);
       stone.position.set(px, 0.17, pz); stone.scale.set(1.24, 0.66, 0.95); stone.rotation.y = angle;
-      addCircleCollider(x + px, z + pz, 0.43);
+      addCircleCollider(x + px, z + pz, 0.43, true, 'solid', 0.9);
     }
     for (let i = 0; i < 8; i += 1) {
       const angle = i * Math.PI * 2 / 8 + x * 0.13;
@@ -799,7 +857,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
         const cattail = addMesh(new THREE.SphereGeometry(0.055, 6, 5), mat(0x765a44), reed, false);
         cattail.scale.set(0.7, 1.9, 0.7); cattail.position.set(lean * 1.3, 0.86 + j * 0.06, (j - 1) * 0.12);
       }
-      addCircleCollider(x + px, z + pz, 0.3);
+      addCircleCollider(x + px, z + pz, 0.3, true, 'solid', 1.25);
     }
     const underwater = new THREE.Group(); underwater.visible = false; lakeGroup.add(underwater);
     const lakeBed = addMesh(new THREE.CircleGeometry(1, 64), mat(0x69978b), underwater, false);
@@ -1017,7 +1075,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
 
   function makeMountainPine(x, z, scale = 1, phase = 0) {
     const tree = new THREE.Group(); tree.position.set(x, 0, z); tree.scale.setScalar(scale); world.add(tree);
-    addCircleCollider(x, z, 0.76 * scale);
+    addCircleCollider(x, z, 0.76 * scale, true, 'solid', 3.05 * scale);
     const trunk = addMesh(new THREE.CylinderGeometry(0.15, 0.23, 1.2, 7), mat(0x62574e), tree, false);
     trunk.position.y = 0.6; addTreeOutline(trunk);
     const tiers = [
@@ -1057,9 +1115,35 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     cave.group = entrance;
   }
 
+  function makeExcavationSite() {
+    const site = new THREE.Group();
+    site.position.set(digZone.x, 0, digZone.z);
+    world.add(site);
+    const earth = addMesh(new THREE.CircleGeometry(3.2, 28), mat(0x8a755b), site, false);
+    earth.rotation.x = -Math.PI / 2;
+    earth.position.y = -0.025;
+    const rim = addMesh(new THREE.TorusGeometry(3.05, 0.11, 6, 28), mat(0xb69a6b), site, false);
+    rim.rotation.x = Math.PI / 2;
+    rim.position.y = 0.02;
+    for (let i = 0; i < 5; i += 1) {
+      const rock = addMesh(new THREE.DodecahedronGeometry(0.28 + (i % 2) * 0.07, 0), mountainBoulderMaterials[i % mountainBoulderMaterials.length], site, false);
+      const angle = i * Math.PI * 0.4;
+      rock.position.set(Math.cos(angle) * 2.55, 0.2 + (i % 2) * 0.08, Math.sin(angle) * 2.55);
+      rock.scale.set(1.25, 0.8, 0.95);
+    }
+    const post = addMesh(new THREE.CylinderGeometry(0.07, 0.1, 2.25, 6), mat(0x775d47), site);
+    post.position.set(2.9, 1.12, 0.45);
+    const board = addMesh(new THREE.BoxGeometry(1.45, 0.58, 0.12), mat(0x9b7959), site);
+    board.position.set(2.9, 1.82, 0.45);
+    const label = makeLabel('Cantera', '#f8e8c3');
+    label.position.set(2.9, 2.68, 0.45); label.scale.set(1.6, 0.48, 1); site.add(label);
+    addCircleCollider(digZone.x + 2.9, digZone.z + 0.45, 0.2, true, 'solid', 2.3);
+  }
+
   function makeMountainRange(peaks) {
     peaks.forEach(({ x, z, radius, height, tint = 0x87939a, snow = true, phase = 0 }, mountainIndex) => {
       const mountain = new THREE.Group(); mountain.position.set(x, 0, z); world.add(mountain);
+      mountainMapPoints.push({ x, z, radius });
       const inwardLength = Math.max(1, Math.hypot(x, z));
       const caveIndex = caves.length;
       const cave = mountainIndex % 3 === 0 ? {
@@ -1084,7 +1168,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
         const material = mountainMaterials.get(materialKey);
         const peak = addMesh(new THREE.ConeGeometry(shape.radius, shape.height, 8 + index, 3), material, mountain, false);
         peak.position.set(shape.dx, shape.height * 0.5 - 0.05, shape.dz); peak.rotation.y = phase + index * 0.37; addTreeOutline(peak, 0.035, 1.008);
-        const mountainCollider = addCircleCollider(x + shape.dx, z + shape.dz, shape.radius * 0.87);
+        const mountainCollider = addCircleCollider(x + shape.dx, z + shape.dz, shape.radius * 0.87, true, 'solid', shape.height);
         mountainCollider.mountainId = mountainIndex;
         if (snow && shape.height > 22 && (mountainIndex + index) % 3 !== 1) {
           const cap = addMesh(new THREE.ConeGeometry(shape.radius * (0.3 + (mountainIndex % 3) * 0.025), shape.height * 0.22, 7, 1), mountainSnowMaterial, mountain, false);
@@ -1098,7 +1182,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
         const boulderRadius = 0.18 + (i % 3) * 0.035;
         const boulder = addMesh(new THREE.DodecahedronGeometry(boulderRadius, 0), mountainBoulderMaterials[i], mountain, false);
         boulder.position.set(px, 0.44 + (i % 2) * 0.2, pz); boulder.scale.set(1.65, 1.05, 1.18); boulder.rotation.y = angle;
-        addCircleCollider(x + px, z + pz, boulderRadius * 1.3);
+        addCircleCollider(x + px, z + pz, boulderRadius * 1.3, true, 'solid', 1.35);
       }
       const pineAngles = [phase + 0.82, phase + 3.85];
       if (mountainIndex % 2 === 0) pineAngles.push(phase + 5.05);
@@ -1114,7 +1198,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     tree.position.set(x, 0, z);
     tree.scale.setScalar(scale);
     world.add(tree);
-    addCircleCollider(x, z, 1.08 * scale);
+    addCircleCollider(x, z, 1.08 * scale, true, 'solid', 4.1 * scale);
     const trunk = addMesh(new THREE.CylinderGeometry(0.18, 0.26, 1.55, 7), mat(0x625b58), tree); trunk.position.y = 0.77; addTreeOutline(trunk);
     const branch = addMesh(new THREE.CylinderGeometry(0.075, 0.11, 1.05, 6), mat(0x55565a), tree); branch.position.set(0.24, 1.42, 0); branch.rotation.z = -0.72; addTreeOutline(branch);
     const branchTwo = addMesh(new THREE.CylinderGeometry(0.06, 0.09, 0.82, 6), mat(0x55565a), tree); branchTwo.position.set(-0.25, 1.58, 0.06); branchTwo.rotation.z = 0.67; addTreeOutline(branchTwo);
@@ -1257,7 +1341,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
   }
 
   function setMovementVector(x, y) {
-    if (won) { analogMove.set(0, 0); return; }
+    if (won || inputPaused || socialConversationOpen) { analogMove.set(0, 0); return; }
     analogMove.set(
       Math.max(-1, Math.min(1, Number(x) || 0)),
       Math.max(-1, Math.min(1, Number(y) || 0))
@@ -1265,12 +1349,12 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
   }
 
   function setRunning(active) {
-    running = Boolean(active) && !won && !activeLake;
+    running = Boolean(active) && !won && !activeLake && !inputPaused && !socialConversationOpen;
     return running;
   }
 
   function jump() {
-    if (won || activeLake || jumpElapsed < JUMP_DURATION) return false;
+    if (won || inputPaused || socialConversationOpen || activeLake || jumpElapsed < JUMP_DURATION) return false;
     jumpElapsed = 0;
     jumpHeight = 0.001;
     onSound('jump');
@@ -1282,6 +1366,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     const normalized = typeof direction === 'string' ? direction.toLowerCase() : direction;
     const key = aliases[direction] || aliases[normalized] || normalized;
     if (!(key in held)) return;
+    if ((inputPaused || socialConversationOpen || won) && Boolean(active)) return;
     const wasHeld = held[key];
     held[key] = active === undefined ? true : Boolean(active);
     if (held[key] && !wasHeld) onSound('ui');
@@ -1293,6 +1378,15 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
         player.rotation.y = Math.atan2(step.x, step.z);
       }
     }
+  }
+
+  function setInputPaused(paused) {
+    inputPaused = Boolean(paused);
+    if (inputPaused) {
+      releaseMovement();
+      currentSpeed = 0;
+    }
+    return inputPaused;
   }
 
   function getQuestState() {
@@ -1313,6 +1407,13 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     onEconomy({ coins, toolTier, toolName, inventory: { ...inventory }, quest: getQuestState() });
   }
 
+  function showConversation(encounter) {
+    socialConversationOpen = true;
+    releaseMovement();
+    currentSpeed = 0;
+    onSocial(encounter);
+  }
+
   function nearestInteractive() {
     const candidates = [];
     keySpots.forEach((position, index) => {
@@ -1328,20 +1429,21 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
   function updateActionPrompt() {
     let label = activeLake ? (diving ? 'Subir' : 'Bucear') : 'Excavar';
     let aria = activeLake ? (diving ? 'Volver a la superficie' : 'Sumergirse en el lago') : 'Excavar tierra o piedra';
+    let type = activeLake ? 'water' : 'dig';
     if (!activeLake) {
       const target = nearestInteractive();
       if (target && target.distance <= 3.1) {
-        if (target.type === 'key') { label = 'Tomar llave'; aria = 'Recoger llave'; }
-        else if (target.type === 'chest') { label = 'Abrir cofre'; aria = 'Abrir el cofre'; }
-        else if (target.type === 'cave') { label = 'Cueva'; aria = 'Examinar la cueva'; }
-        else if (target.villager.role === 'comerciante') { label = 'Comercio'; aria = 'Hablar con el comerciante'; }
-        else { label = 'Hablar'; aria = `Hablar con ${target.villager.name}`; }
+        if (target.type === 'key') { type = 'key'; label = 'Tomar llave'; aria = 'Recoger llave'; }
+        else if (target.type === 'chest') { type = 'chest'; label = 'Abrir cofre'; aria = 'Abrir el cofre'; }
+        else if (target.type === 'cave') { type = 'cave'; label = 'Cueva'; aria = 'Examinar la cueva'; }
+        else if (target.villager.role === 'comerciante') { type = 'merchant'; label = 'Comercio'; aria = 'Hablar con el comerciante'; }
+        else { type = 'talk'; label = 'Hablar'; aria = `Hablar con ${target.villager.name}`; }
       }
     }
-    const signature = `${label}|${aria}`;
+    const signature = `${type}|${label}|${aria}`;
     if (signature !== currentActionPrompt) {
       currentActionPrompt = signature;
-      onPrompt({ label, aria, swimming: Boolean(activeLake), diving });
+      onPrompt({ type, label, aria, swimming: Boolean(activeLake), diving });
     }
   }
 
@@ -1419,7 +1521,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
       ...tools.map(tool => ({ id: `buy:${tool.id}`, label: toolTier >= tool.tier ? `${tool.name} · ya la tienes` : `Comprar ${tool.name} · ${tool.price} monedas`, disabled: toolTier >= tool.tier || coins < tool.price })),
       { id: 'close', label: 'Cerrar' }
     ];
-    onSocial({ speaker: `${villager.name} · Comerciante`, text, actions });
+    showConversation({ speaker: `${villager.name} · Comerciante`, text, actions });
   }
 
   function openCave(cave) {
@@ -1429,7 +1531,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
       : toolTier < 2
         ? 'Sientes un brillo en el fondo. Hace falta un pico de cobre para sacar los cristales.'
         : 'Un brillo azul aparece entre las rocas. Puedes extraer un cristal con tu pico.';
-    onSocial({ speaker: `Cueva ${String(cave.index + 1).padStart(2, '0')}`, text, actions: [
+    showConversation({ speaker: `Cueva ${String(cave.index + 1).padStart(2, '0')}`, text, actions: [
       { id: `search-cave:${cave.id}`, label: cave.resourceTaken ? 'Cueva explorada' : 'Buscar cristal', disabled: !canMine, primary: true },
       { id: 'close', label: 'Cerrar' }
     ] });
@@ -1446,12 +1548,12 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
           ? ['¡Buenos días! Hoy el pueblo se siente muy tranquilo.', 'Voy a dar una vuelta por la aldea. ¿Has visto las montañas?']
           : ['La plaza está más animada cuando cae la tarde.', 'Dicen que hay cristales escondidos en las cuevas del norte.'];
     const line = lines[Math.floor(worldTimeSeconds / 8 + villager.aiSeed) % lines.length];
-    onSocial({ speaker: `${villager.name} · ${villager.activity}`, text: line, actions: [{ id: 'close', label: 'Despedirse' }] });
+    showConversation({ speaker: `${villager.name} · ${villager.activity}`, text: line, actions: [{ id: 'close', label: 'Despedirse' }] });
   }
 
-  function dig() {
-    if (won) return;
-    if (updateWaterMode(performance.now())) { toggleDive(); return; }
+  function interact() {
+    if (won || inputPaused || socialConversationOpen) return false;
+    if (updateWaterMode(performance.now())) { toggleDive(); return true; }
     const target = nearestInteractive();
     if (target && target.distance <= 2.8) {
       if (target.type === 'key') {
@@ -1463,26 +1565,51 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
           if (chest) { chest.group.visible = true; chest.group.scale.setScalar(0.08); chest.collider.active = true; chestAppearedAt = performance.now(); }
           onSound('chest-ready'); onStatus('¡Encontraste las tres llaves! El cofre ha aparecido.');
         } else onStatus(`¡Encontraste una llave! Quedan ${3 - count}.`);
-        updateActionPrompt(); return;
+        updateActionPrompt(); return true;
       }
       if (target.type === 'chest') {
         if (keysFound.every(Boolean)) {
           won = true; chestOpened = true; onSound('chest-open'); onSound('win'); onStatus('¡El cofre se abre!'); onWin();
         } else onStatus('El cofre está cerrado: todavía faltan llaves.');
-        return;
+        return true;
       }
       onSound('ui');
       if (target.type === 'cave') openCave(target.cave);
       else if (target.villager.role === 'comerciante') openMerchant(target.villager);
       else openVillager(target.villager);
-      return;
+      return true;
     }
     onSound('dig');
     mineGround();
+    return true;
+  }
+
+  function talk() {
+    if (won || inputPaused || socialConversationOpen) return false;
+    const villager = villagers
+      .map(entry => ({ entry, distance: Math.hypot(player.position.x - entry.person.position.x, player.position.z - entry.person.position.z) }))
+      .filter(candidate => candidate.distance <= 3.1)
+      .sort((a, b) => a.distance - b.distance)[0]?.entry;
+    if (!villager) return false;
+    onSound('ui');
+    if (villager.role === 'comerciante') openMerchant(villager);
+    else openVillager(villager);
+    return true;
+  }
+
+  function dig() {
+    if (won || inputPaused || socialConversationOpen) return false;
+    return interact();
   }
 
   function socialAction(actionId) {
-    if (!actionId || actionId === 'close') return false;
+    if (!actionId) return false;
+    if (actionId === 'close') {
+      socialConversationOpen = false;
+      currentActionPrompt = '';
+      updateActionPrompt();
+      return true;
+    }
     if (actionId.startsWith('buy:')) {
       const tool = tools.find(entry => entry.id === actionId.slice(4));
       if (!tool || toolTier >= tool.tier || coins < tool.price) { onStatus('No tienes monedas suficientes o ya compraste esa herramienta.'); return false; }
@@ -1507,6 +1634,32 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
       return true;
     }
     return false;
+  }
+
+  function getMapState() {
+    const quest = getQuestState();
+    const questDefinition = quests[questStage];
+    let target = null;
+    if (questDefinition) {
+      if (quest.complete) {
+        target = { x: merchantSpot.x, z: merchantSpot.z, label: 'Don Tacho · Mercado' };
+      } else if (questDefinition.item === 'crystal') {
+        const cave = caves.find(entry => !entry.resourceTaken);
+        if (cave) target = { x: cave.x, z: cave.z, label: `Cueva ${String(cave.index + 1).padStart(2, '0')}` };
+      } else {
+        target = { x: digZone.x, z: digZone.z, label: digZone.label };
+      }
+    }
+    return {
+      player: { x: player.position.x, z: player.position.z, rotation: player.rotation.y },
+      target,
+      roads: roadSegments.map(road => ({ ...road })),
+      mountains: mountainMapPoints.map(mountain => ({ ...mountain })),
+      lakes: lakeZones.map(lake => ({ ...lake })),
+      caves: caves.map(({ id, index, x, z, resourceTaken }) => ({ id, index, x, z, resourceTaken })),
+      merchant: { x: merchantSpot.x, z: merchantSpot.z },
+      quest
+    };
   }
 
   function getState() {
@@ -1671,6 +1824,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     mountainPeaks.push({ x: side * (132 + (i % 2) * 5), z, radius: 16 + (i % 3) * 2, height: 33 + (i % 4) * 3, phase: i * 0.38 + side });
   }));
   makeMountainRange(mountainPeaks);
+  makeExcavationSite();
   [[-54, -58, 0.92], [-18, -58, 0.92], [18, -58, 0.96], [54, -58, 0.9], [-54, -24, 0.95], [54, -24, 0.94], [-54, 18, 0.94], [54, 18, 0.92], [-54, 53, 0.96], [-18, 53, 0.9], [18, 53, 0.95], [54, 53, 0.94], [-54, 88, 0.9], [-18, 88, 0.96], [18, 88, 0.92], [54, 88, 0.94], [-96, 20, 0.9], [96, 20, 0.92], [24, 132, 0.9], [70, 132, 0.96]].forEach(p => makeTree(...p));
   makeFireflies();
   makeFlowers();
@@ -1857,7 +2011,9 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     waterMat.opacity = divingView ? 0.42 : 0.86;
     const targetCameraHeight = cameraHeight + (running ? 1.05 : 0) - (divingView ? 0.9 : 0);
     const desired = new THREE.Vector3(focusX + 10, targetCameraHeight, focusZ + 11);
-    camera.position.lerp(desired, 1 - Math.exp(-6.5 * dt));
+    const easedCamera = camera.position.clone().lerp(desired, 1 - Math.exp(-6.5 * dt));
+    const cameraTarget = new THREE.Vector3(focusX, 0, focusZ);
+    camera.position.copy(resolveCameraBoom(cameraTarget, easedCamera));
     camera.lookAt(focusX, 0, focusZ);
     sun.position.x = player.position.x - 12; sun.position.z = player.position.z + 10;
     renderer.render(scene, camera);
@@ -1865,7 +2021,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
   animate();
 
   return {
-    move, dig, jump, setRunning, reset, setMovementVector, getState, restoreState, socialAction,
+    move, dig, interact, talk, jump, setRunning, setInputPaused, reset, setMovementVector, getState, getMapState, restoreState, socialAction,
     getEconomy: () => ({ coins, toolTier, inventory: { ...inventory }, quest: getQuestState() }),
     getEnvironment: () => ({ worldTimeSeconds, weather: { ...weather } })
   };

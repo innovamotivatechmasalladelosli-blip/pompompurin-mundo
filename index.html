@@ -19,15 +19,18 @@
     <canvas id="world" aria-label="Aldea ilustrada de Pompompurin con ciclo de día, noche y clima"></canvas>
     <div class="paper-grain" aria-hidden="true"></div>
 
-    <header class="hud top-hud">
-      <div class="brand-lockup">
-        <span class="eyebrow">Un pequeño mundo por descubrir</span>
-        <h1>La aldea de Pompompurin</h1>
-      </div>
-      <div class="top-actions">
-        <button id="sound-toggle" class="sound-toggle" type="button" aria-label="Silenciar sonido" aria-pressed="true" title="Silenciar sonido">
-          <span id="sound-icon" aria-hidden="true">♫</span><span id="sound-label">Sonido</span>
-        </button>
+	<header class="hud top-hud">
+	  <div class="brand-lockup">
+	    <span class="eyebrow">Un pequeño mundo por descubrir</span>
+	    <h1>La aldea de Pompompurin</h1>
+	  </div>
+	  <div class="top-actions">
+	    <button id="adventure-button" class="adventure-button" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="adventure-modal">
+	      <span aria-hidden="true">⌖</span><span>Aventura</span>
+	    </button>
+	    <button id="sound-toggle" class="sound-toggle" type="button" aria-label="Silenciar sonido" aria-pressed="true" title="Silenciar sonido">
+	      <span id="sound-icon" aria-hidden="true">♫</span><span id="sound-label">Sonido</span>
+	    </button>
         <div class="key-counter" aria-live="polite" aria-atomic="true">
           <span class="key-icon" aria-hidden="true">✦</span>
           <span id="progress">0 / 3</span>
@@ -99,14 +102,43 @@
 
     <div id="status" class="status-pill" role="status" aria-live="polite">Preparando la aldea…</div>
     <div id="interaction-hint" class="interaction-hint" role="status" aria-live="polite" hidden></div>
-    <section id="social-panel" class="social-panel" role="dialog" aria-modal="false" aria-labelledby="social-speaker" hidden>
-      <button class="social-close" type="button" data-social-action="close" aria-label="Cerrar diálogo">×</button>
-      <span class="quest-kicker">Encuentro en la aldea</span>
-      <h2 id="social-speaker"></h2>
-      <p id="social-text"></p>
-      <div id="social-actions" class="social-actions"></div>
-    </section>
-    <div id="error" class="error-banner" role="alert" hidden>
+	<section id="social-panel" class="social-panel" role="dialog" aria-modal="false" aria-labelledby="social-speaker" hidden>
+	  <button class="social-close" type="button" data-social-action="close" aria-label="Cerrar diálogo">×</button>
+	  <span class="quest-kicker">Encuentro en la aldea</span>
+	  <h2 id="social-speaker"></h2>
+	  <p id="social-text"></p>
+	  <div id="social-actions" class="social-actions"></div>
+	</section>
+	<dialog id="adventure-modal" class="adventure-modal" aria-labelledby="adventure-title">
+	  <div class="adventure-shell">
+	    <header class="adventure-header">
+	      <div><span class="quest-kicker">Bitácora del explorador</span><h2 id="adventure-title">Mapa y misiones</h2></div>
+	      <button id="adventure-close" class="adventure-close" type="button" aria-label="Cerrar mapa y misiones">×</button>
+	    </header>
+	    <div class="adventure-grid">
+	      <section class="adventure-map-card" aria-labelledby="map-heading">
+	        <div class="adventure-section-heading"><h3 id="map-heading">Mapa de la aldea</h3><span>N ↑</span></div>
+	        <canvas id="adventure-map" width="480" height="480" role="img" aria-label="Mapa con la posición de Pompompurin y el destino de la misión"></canvas>
+	        <div class="map-legend" aria-label="Símbolos del mapa">
+	          <span><i class="legend-player"></i>Tú</span><span><i class="legend-destination"></i>Destino</span><span><i class="legend-cave"></i>Cueva</span><span><i class="legend-market"></i>Mercado</span>
+	        </div>
+	      </section>
+	      <section class="adventure-quest-card" aria-live="polite" aria-labelledby="adventure-quest-title">
+	        <span class="quest-kicker">Misión activa</span>
+	        <h3 id="adventure-quest-title">Manos a la tierra</h3>
+	        <p id="adventure-quest-description">Reúne tierra y habla con Don Tacho.</p>
+	        <div class="adventure-progress"><strong id="adventure-quest-progress">0 / 3</strong><span id="adventure-quest-reward">Premio · 8 monedas</span></div>
+	        <p class="adventure-location"><span>Destino</span><strong id="adventure-location">Zona de excavación</strong></p>
+	        <div class="adventure-bag" aria-label="Bolsa">
+	          <span>Monedas <b id="adventure-coins">0</b></span><span>Tierra <b id="adventure-dirt">0</b></span><span>Piedra <b id="adventure-stone">0</b></span><span>Cristal <b id="adventure-crystal">0</b></span>
+	        </div>
+	        <p class="adventure-hint">Las cuevas de las montañas guardan cristales; el mapa marca la entrada que necesitas.</p>
+	      </section>
+	    </div>
+	    <footer class="adventure-footer"><span id="map-status">Tu posición y el objetivo se actualizan mientras exploras.</span><button id="adventure-done" class="primary-button" type="button">Volver al pueblo</button></footer>
+	  </div>
+	</dialog>
+	<div id="error" class="error-banner" role="alert" hidden>
       <strong>No pudimos abrir la aldea.</strong>
       <span>Recarga la página para intentarlo de nuevo.</span>
       <button id="retry" class="text-button" type="button">Reintentar</button>
