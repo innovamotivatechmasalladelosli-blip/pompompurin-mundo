@@ -254,6 +254,12 @@ html:not(.touch-layout) .touch-controls { display: none; }
 .legend-destination { border-radius: 2px !important; background: #d39e49; transform: rotate(45deg); }
 .legend-cave { background: #46858a; }
 .legend-market { border: 2px solid #f1c66f; border-radius: 2px !important; background: #596c68; }
+.legend-house { border: 1px solid #62685e; border-radius: 2px !important; background: #b7a58c; }
+.legend-shop { border: 1px solid #805b40; border-radius: 2px !important; background: #d49a67; }
+.legend-car { width: 14px !important; height: 8px !important; border: 1px solid #435560; border-radius: 3px !important; background: #718a96; }
+.legend-bin { border: 1px solid #f4ead2; border-radius: 2px !important; background: #58716b; }
+.legend-lamp { border: 1px solid #fff2ca; background: #e9bd68; box-shadow: 0 0 6px rgba(233, 189, 104, .7); }
+.legend-person { border: 1px solid #fff7dc; background: #8b8375; }
 .adventure-quest-card { display: flex; flex-direction: column; gap: 12px; padding: 20px; }
 .adventure-quest-card h3 { color: #344557; font-family: Georgia, "Times New Roman", serif; font-size: clamp(1.25rem, 3vw, 1.72rem); line-height: 1.1; }
 .adventure-quest-card > p:not(.adventure-location):not(.adventure-hint) { color: #5d6878; font-size: .83rem; line-height: 1.5; }

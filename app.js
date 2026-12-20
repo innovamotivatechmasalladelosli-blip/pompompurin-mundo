@@ -206,9 +206,13 @@ function renderAdventureMap() {
   ctx.fillStyle = '#e8e0cc';
   ctx.fillRect(0, 0, size, size);
   const inset = 15;
-  const min = -190;
-  const span = 380;
-  const point = (x, z) => ({ x: inset + ((x - min) / span) * (size - inset * 2), y: inset + ((z - min) / span) * (size - inset * 2) });
+  const bounds = map.bounds || { minX: -190, maxX: 190, minZ: -190, maxZ: 190 };
+  const minX = Number(bounds.minX); const maxX = Number(bounds.maxX);
+  const minZ = Number(bounds.minZ); const maxZ = Number(bounds.maxZ);
+  const span = Math.max(1, maxX - minX, maxZ - minZ) * 1.025;
+  const scale = (size - inset * 2) / span;
+  const centerX = (minX + maxX) * 0.5; const centerZ = (minZ + maxZ) * 0.5;
+  const point = (x, z) => ({ x: size * 0.5 + (x - centerX) * scale, y: size * 0.5 + (z - centerZ) * scale });
   ctx.save();
   ctx.beginPath();
   ctx.rect(inset, inset, size - inset * 2, size - inset * 2);
@@ -216,16 +220,18 @@ function renderAdventureMap() {
   ctx.fillStyle = '#d7e0d2';
   ctx.fillRect(inset, inset, size - inset * 2, size - inset * 2);
   ctx.strokeStyle = 'rgba(78, 93, 89, .12)';
-  ctx.lineWidth = 1;
-  for (let grid = -150; grid <= 150; grid += 30) {
+  ctx.lineWidth = Math.max(0.7, size / 440);
+  for (let grid = Math.ceil(minX / 30) * 30; grid <= maxX; grid += 30) {
     const vertical = point(grid, 0).x;
-    const horizontal = point(0, grid).y;
     ctx.beginPath(); ctx.moveTo(vertical, inset); ctx.lineTo(vertical, size - inset); ctx.stroke();
+  }
+  for (let grid = Math.ceil(minZ / 30) * 30; grid <= maxZ; grid += 30) {
+    const horizontal = point(0, grid).y;
     ctx.beginPath(); ctx.moveTo(inset, horizontal); ctx.lineTo(size - inset, horizontal); ctx.stroke();
   }
   (map.mountains || []).forEach((mountain, i) => {
     const p = point(mountain.x, mountain.z);
-    const r = Math.max(8, (mountain.radius / span) * size * 1.55);
+    const r = Math.max(5, mountain.radius * scale * 1.08);
     ctx.fillStyle = i % 3 === 0 ? 'rgba(101, 117, 121, .32)' : 'rgba(124, 137, 138, .24)';
     ctx.beginPath(); ctx.moveTo(p.x, p.y - r); ctx.lineTo(p.x + r * 0.82, p.y + r * 0.55); ctx.lineTo(p.x - r * 0.86, p.y + r * 0.55); ctx.closePath(); ctx.fill();
     ctx.strokeStyle = 'rgba(248, 245, 227, .55)'; ctx.lineWidth = 1.2;
@@ -233,8 +239,8 @@ function renderAdventureMap() {
   });
   (map.lakes || []).forEach(lake => {
     const p = point(lake.x, lake.z);
-    const rx = (lake.rx / span) * size;
-    const rz = (lake.rz / span) * size;
+    const rx = lake.rx * scale;
+    const rz = lake.rz * scale;
     ctx.fillStyle = 'rgba(98, 163, 170, .64)';
     ctx.strokeStyle = 'rgba(66, 127, 139, .7)'; ctx.lineWidth = 1.2;
     ctx.beginPath(); ctx.ellipse(p.x, p.y, rx, rz, -0.12, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
@@ -253,8 +259,48 @@ function renderAdventureMap() {
   });
   const plaza = point(0, -1);
   ctx.fillStyle = '#b6a88d'; ctx.strokeStyle = '#f5edd9'; ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.arc(plaza.x, plaza.y, (15.4 / span) * size, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  ctx.beginPath(); ctx.arc(plaza.x, plaza.y, 15.4 * scale, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
   ctx.fillStyle = '#7f9b83'; ctx.beginPath(); ctx.arc(plaza.x, plaza.y, 3, 0, Math.PI * 2); ctx.fill();
+  (map.features || []).forEach(feature => {
+    const center = point(feature.x, feature.z);
+    const halfX = Math.max(0.22, Number(feature.halfX) || 0.3);
+    const halfZ = Math.max(0.22, Number(feature.halfZ) || 0.3);
+    const rotation = Number(feature.rotation) || 0;
+    const localPoint = (x, z) => point(
+      feature.x + x * Math.cos(rotation) + z * Math.sin(rotation),
+      feature.z - x * Math.sin(rotation) + z * Math.cos(rotation)
+    );
+    if (feature.kind === 'lamp') {
+      ctx.fillStyle = 'rgba(233, 189, 104, .2)'; ctx.beginPath(); ctx.arc(center.x, center.y, 3.7, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#e9bd68'; ctx.strokeStyle = '#fff2ca'; ctx.lineWidth = 0.8; ctx.beginPath(); ctx.arc(center.x, center.y, 1.7, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      return;
+    }
+    if (feature.kind === 'bin') {
+      const w = Math.max(3, halfX * scale * 1.45); const h = Math.max(3, halfZ * scale * 1.45);
+      ctx.fillStyle = '#58716b'; ctx.strokeStyle = '#f4ead2'; ctx.lineWidth = 0.7; ctx.fillRect(center.x - w / 2, center.y - h / 2, w, h); ctx.strokeRect(center.x - w / 2, center.y - h / 2, w, h);
+      return;
+    }
+    if (feature.kind === 'person') {
+      ctx.fillStyle = feature.color || '#8b8375'; ctx.strokeStyle = '#fff7dc'; ctx.lineWidth = 0.7; ctx.beginPath(); ctx.arc(center.x, center.y, 1.65, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      return;
+    }
+    const corners = [[-halfX, -halfZ], [halfX, -halfZ], [halfX, halfZ], [-halfX, halfZ]].map(([x, z]) => localPoint(x, z));
+    ctx.beginPath(); ctx.moveTo(corners[0].x, corners[0].y); corners.slice(1).forEach(corner => ctx.lineTo(corner.x, corner.y)); ctx.closePath();
+    const isShop = feature.kind === 'shop';
+    const isCar = feature.kind === 'car';
+    ctx.fillStyle = isShop ? '#d49a67' : isCar ? (feature.color || '#718a96') : (feature.color || '#b7a58c');
+    ctx.strokeStyle = isShop ? '#805b40' : isCar ? '#435560' : '#62685e';
+    ctx.lineWidth = isShop ? 1.45 : 0.85; ctx.fill(); ctx.stroke();
+    if (isShop || feature.kind === 'house') {
+      const frontA = localPoint(-halfX * 0.72, halfZ * 0.72);
+      const frontB = localPoint(halfX * 0.72, halfZ * 0.72);
+      ctx.strokeStyle = isShop ? '#f2d58e' : 'rgba(255, 248, 226, .82)'; ctx.lineWidth = isShop ? 1.8 : 0.9;
+      ctx.beginPath(); ctx.moveTo(frontA.x, frontA.y); ctx.lineTo(frontB.x, frontB.y); ctx.stroke();
+    } else if (isCar) {
+      const glassA = localPoint(-halfX * 0.46, 0); const glassB = localPoint(halfX * 0.46, 0);
+      ctx.strokeStyle = 'rgba(225, 239, 231, .9)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(glassA.x, glassA.y); ctx.lineTo(glassB.x, glassB.y); ctx.stroke();
+    }
+  });
   const market = point(map.merchant.x, map.merchant.z);
   ctx.fillStyle = '#596c68'; ctx.fillRect(market.x - 4, market.y - 4, 8, 8);
   ctx.fillStyle = '#f1c66f'; ctx.beginPath(); ctx.moveTo(market.x - 5, market.y - 4); ctx.lineTo(market.x, market.y - 8); ctx.lineTo(market.x + 5, market.y - 4); ctx.closePath(); ctx.fill();

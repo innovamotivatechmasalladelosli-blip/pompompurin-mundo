@@ -121,6 +121,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
   const flowers = [];
   const caves = [];
   const mountainMapPoints = [];
+  const mapFeatures = [];
   const miningSites = new Map();
   const miningPatches = [];
   let visualBaseScale = new THREE.Vector3(1, 1, 1);
@@ -341,6 +342,21 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     const collider = { kind: 'box', x, z, halfX, halfZ, rotation, active: true, height };
     colliders.push(collider);
     return collider;
+  }
+
+  function addMapFeature(feature) {
+    mapFeatures.push({
+      id: feature.id || `${feature.kind}-${mapFeatures.length + 1}`,
+      kind: feature.kind,
+      subtype: feature.subtype || '',
+      x: feature.x,
+      z: feature.z,
+      rotation: feature.rotation || 0,
+      halfX: feature.halfX || 0.3,
+      halfZ: feature.halfZ || 0.3,
+      color: feature.color || '#75827a',
+      label: feature.label || ''
+    });
   }
 
   function isPositionBlocked(x, z) {
@@ -576,6 +592,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
   function makeLamp(x, z, phase = 0, baseIntensity = 1.02) {
     const lamp = new THREE.Group(); lamp.position.set(x, 0, z); world.add(lamp);
     addCircleCollider(x, z, 0.2, true, 'solid', 2.7);
+    addMapFeature({ id: `lamp-${lanterns.length + 1}`, kind: 'lamp', x, z, halfX: 0.2, halfZ: 0.2, color: '#e9bd68' });
     const iron = mat(0x343d52);
     const post = addMesh(new THREE.CylinderGeometry(0.055, 0.09, 2.22, 7), iron, lamp); post.position.y = 1.11;
     const base = addMesh(new THREE.CylinderGeometry(0.22, 0.28, 0.18, 8), mat(0x56606c), lamp); base.position.y = 0.09;
@@ -590,9 +607,30 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     lanterns.push({ light, glow, phase, baseIntensity });
   }
 
-  function makeHouse(x, z, wallColor, roofColor, rotation = 0, scale = 1) {
+  function makeHouse(x, z, wallColor, roofColor, rotation = 0, scale = 1, profile = {}) {
+    const width = profile.width || 3.72;
+    const depth = profile.depth || 2.96;
+    const wallHeight = profile.wallHeight || 2.18;
+    const upperHeight = profile.upperLevel ? 0.98 : 0;
+    const totalWallHeight = wallHeight + upperHeight;
+    const roofHeight = profile.roofHeight || 1.62;
+    const baseY = 0.24;
+    const roofBaseY = baseY + totalWallHeight;
     const house = new THREE.Group(); house.position.set(x, 0, z); house.rotation.y = rotation; house.scale.setScalar(scale); world.add(house);
-    addHouseCollider(x, z, 1.92 * scale, 1.58 * scale, rotation);
+    const frontOffset = 0.24;
+    const colliderX = x + Math.sin(rotation) * frontOffset;
+    const colliderZ = z + Math.cos(rotation) * frontOffset;
+    addHouseCollider(colliderX, colliderZ, (width * 0.5 + 0.18) * scale, (depth * 0.5 + 0.52) * scale, rotation, (roofBaseY + roofHeight + 0.18) * scale);
+    addMapFeature({
+      id: profile.id || `house-${Math.round(x)}-${Math.round(z)}`,
+      kind: profile.shop ? 'shop' : 'house',
+      subtype: profile.roofType || 'pyramid',
+      x, z, rotation,
+      halfX: (width + 0.34) * scale * 0.5,
+      halfZ: (depth + 0.34) * scale * 0.5,
+      color: `#${Number(wallColor).toString(16).padStart(6, '0')}`,
+      label: profile.name || 'Casa'
+    });
     const wallKey = Number(wallColor).toString(16);
     if (!houseWallMaterials.has(wallKey)) houseWallMaterials.set(wallKey, new THREE.MeshStandardMaterial({ color: wallColor, map: foliageTexture, roughness: 1, flatShading: true }));
     const roofKey = Number(roofColor).toString(16);
@@ -602,23 +640,61 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     }
     const wallMat = houseWallMaterials.get(wallKey);
     const roofMat = houseRoofMaterials.get(roofKey);
-    const step = addMesh(new THREE.BoxGeometry(3.72, 0.24, 2.96), mat(0x655f62), house); step.position.y = 0.12; addTreeOutline(step);
-    const walls = addMesh(new THREE.BoxGeometry(3.44, 2.12, 2.64), wallMat, house); walls.position.y = 1.2; addTreeOutline(walls);
-    const roof = addMesh(new THREE.ConeGeometry(2.48, 1.72, 4), roofMat, house); roof.position.y = 2.82; roof.rotation.y = Math.PI / 4; addTreeOutline(roof);
+    const step = addMesh(new THREE.BoxGeometry(width + 0.34, 0.24, depth + 0.34), mat(0x655f62), house); step.position.y = 0.12; addTreeOutline(step);
+    const walls = addMesh(new THREE.BoxGeometry(width, wallHeight, depth), wallMat, house); walls.position.y = baseY + wallHeight * 0.5; addTreeOutline(walls);
+    if (upperHeight) {
+      const upper = addMesh(new THREE.BoxGeometry(width * 0.74, upperHeight, depth * 0.72), wallMat, house); upper.position.y = baseY + wallHeight + upperHeight * 0.5; addTreeOutline(upper);
+      const belt = addMesh(new THREE.BoxGeometry(width + 0.08, 0.12, depth + 0.08), mat(0xc2a77e), house, false); belt.position.y = baseY + wallHeight;
+    }
+    if (profile.roofType === 'gable') {
+      const halfRoofDepth = depth * 0.54;
+      const roofAngle = Math.atan2(roofHeight, halfRoofDepth);
+      const panelLength = Math.hypot(roofHeight, halfRoofDepth);
+      [-1, 1].forEach(side => {
+        const panel = addMesh(new THREE.BoxGeometry(width + 0.4, 0.17, panelLength), roofMat, house); panel.position.set(0, roofBaseY + roofHeight * 0.5, side * halfRoofDepth * 0.5); panel.rotation.x = side < 0 ? -roofAngle : roofAngle; addTreeOutline(panel);
+      });
+      const ridge = addMesh(new THREE.BoxGeometry(width + 0.42, 0.18, 0.18), mat(0x57494b), house); ridge.position.set(0, roofBaseY + roofHeight, 0);
+    } else {
+      const roof = addMesh(new THREE.ConeGeometry(Math.max(width, depth) * 0.73, roofHeight, 4), roofMat, house); roof.position.y = roofBaseY + roofHeight * 0.5; roof.rotation.y = Math.PI / 4; addTreeOutline(roof);
+    }
     const timber = mat(0x665044);
-    [-1.48, 1.48].forEach(wx => {
-      const brace = addMesh(new THREE.BoxGeometry(0.13, 1.32, 0.13), timber, house); brace.position.set(wx, 1.25, 1.34);
+    [-width * 0.42, width * 0.42].forEach(wx => {
+      const brace = addMesh(new THREE.BoxGeometry(0.13, Math.min(1.5, wallHeight * 0.64), 0.13), timber, house); brace.position.set(wx, baseY + wallHeight * 0.54, depth * 0.5 + 0.05);
     });
-    const porchCanopy = addMesh(new THREE.BoxGeometry(2.08, 0.16, 0.72), roofMat, house); porchCanopy.position.set(0, 1.76, 1.66);
-    [-0.9, 0.9].forEach(wx => { const post = addMesh(new THREE.CylinderGeometry(0.055, 0.07, 1.42, 6), timber, house); post.position.set(wx, 0.78, 1.88); });
-    const door = addMesh(new THREE.BoxGeometry(0.74, 1.35, 0.12), mat(0x574c4f), house); door.position.set(0, 0.83, 1.38);
-    const doorKnob = addMesh(new THREE.SphereGeometry(0.055, 6, 5), mat(0xe5bd70), house, false); doorKnob.position.set(0.23, 0.87, 1.46);
-    [-1.04, 1.04].forEach(wx => {
-      const frame = addMesh(new THREE.BoxGeometry(0.78, 0.82, 0.14), mat(0x514c56), house); frame.position.set(wx, 1.42, 1.39);
-      const pane = addMesh(new THREE.BoxGeometry(0.56, 0.6, 0.1), houseWindowMaterial, house, false); pane.position.set(wx, 1.43, 1.48);
-      const mullion = addMesh(new THREE.BoxGeometry(0.045, 0.62, 0.035), mat(0x6d5d51), house, false); mullion.position.set(wx, 1.43, 1.54);
+    const frontZ = depth * 0.5 + 0.06;
+    const porchZ = depth * 0.5 + 0.48;
+    const porchFloor = addMesh(new THREE.BoxGeometry(width * 0.64, 0.14, 0.88), mat(0xb49b79), house, false); porchFloor.position.set(0, 0.31, porchZ);
+    const porchCanopy = addMesh(new THREE.BoxGeometry(width * 0.72, 0.16, 0.72), roofMat, house); porchCanopy.position.set(0, baseY + wallHeight * 0.84, porchZ);
+    [-width * 0.28, width * 0.28].forEach(wx => { const post = addMesh(new THREE.CylinderGeometry(0.055, 0.07, 1.46, 6), timber, house, false); post.position.set(wx, 0.97, porchZ + 0.28); });
+    const door = addMesh(new THREE.BoxGeometry(0.74, 1.42, 0.12), mat(0x574c4f), house); door.position.set(0, 0.95, frontZ);
+    const doorKnob = addMesh(new THREE.SphereGeometry(0.055, 6, 5), mat(0xe5bd70), house, false); doorKnob.position.set(0.23, 0.9, frontZ + 0.09);
+    [-width * 0.29, width * 0.29].forEach(wx => {
+      const windowY = baseY + wallHeight * 0.63;
+      const frame = addMesh(new THREE.BoxGeometry(0.82, 0.86, 0.14), mat(0x514c56), house); frame.position.set(wx, windowY, frontZ);
+      const pane = addMesh(new THREE.BoxGeometry(0.6, 0.64, 0.1), houseWindowMaterial, house, false); pane.position.set(wx, windowY, frontZ + 0.08);
+      const mullion = addMesh(new THREE.BoxGeometry(0.045, 0.66, 0.035), mat(0x6d5d51), house, false); mullion.position.set(wx, windowY, frontZ + 0.14);
     });
-    const chimney = addMesh(new THREE.BoxGeometry(0.42, 1.0, 0.44), mat(0x71656a), house); chimney.position.set(0.88, 3.1, -0.45); addTreeOutline(chimney);
+    if (upperHeight) {
+      [-width * 0.18, width * 0.18].forEach(wx => {
+        const upperWindow = addMesh(new THREE.BoxGeometry(0.52, 0.58, 0.11), houseWindowMaterial, house, false); upperWindow.position.set(wx, baseY + wallHeight + upperHeight * 0.54, depth * 0.36 + 0.06);
+        const upperFrame = addMesh(new THREE.BoxGeometry(0.7, 0.74, 0.08), mat(0x514c56), house, false); upperFrame.position.copy(upperWindow.position); upperFrame.position.z -= 0.04;
+      });
+    }
+    const chimney = addMesh(new THREE.BoxGeometry(0.46, 1.0, 0.48), mat(0x71656a), house); chimney.position.set(width * 0.28, roofBaseY + roofHeight * 0.34, -depth * 0.18); addTreeOutline(chimney);
+    if (profile.shop) {
+      const stripes = 5;
+      const stripeWidth = width * 0.94 / stripes;
+      for (let i = 0; i < stripes; i += 1) {
+        const awning = addMesh(new THREE.BoxGeometry(stripeWidth + 0.025, 0.16, 0.82), mat(i % 2 ? 0xf0dfbb : (profile.awningColor || 0xc78370)), house, false);
+        awning.position.set((i - (stripes - 1) * 0.5) * stripeWidth, baseY + wallHeight * 0.83, depth * 0.5 + 0.43);
+      }
+      const board = addMesh(new THREE.BoxGeometry(width * 0.76, 0.34, 0.12), mat(0x76594a), house, false); board.position.set(0, roofBaseY - 0.16, depth * 0.5 + 0.47);
+      const sign = makeLabel(profile.name || 'Comercio', '#fff1d2'); sign.position.set(0, roofBaseY + 0.13, depth * 0.5 + 0.55); sign.scale.set(1.7, 0.46, 1); house.add(sign);
+      [-width * 0.4, width * 0.4].forEach(wx => {
+        const crate = addMesh(new THREE.BoxGeometry(0.48, 0.42, 0.46), mat(0x99714f), house, false); crate.position.set(wx, 0.22, depth * 0.5 + 0.86);
+        const produce = addMesh(new THREE.SphereGeometry(0.13, 7, 5), mat(wx < 0 ? 0xc78473 : 0x9da96f), house, false); produce.position.set(wx, 0.5, depth * 0.5 + 0.86);
+      });
+    }
     return house;
   }
 
@@ -627,6 +703,12 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
       [0xb7a58c, 0x66586d], [0x9faea7, 0x4d6178], [0x929fa7, 0x69516b],
       [0xc0a78f, 0x795957], [0x9eaa9c, 0x516b78], [0xa1aa9b, 0x6c6578]
     ];
+    const storefronts = new Map([
+      ['-28,-18.5', { name: 'Pan del Alba', awningColor: 0xc87c70 }],
+      ['28,-18.5', { name: 'Café del Reloj', awningColor: 0x73928c }],
+      ['-28,16.5', { name: 'Librería Estrella', awningColor: 0x8e79a0 }],
+      ['28,16.5', { name: 'Taller de Faroles', awningColor: 0xb98b54 }]
+    ]);
     let index = 0;
     for (let row = 0; row < townZRoads.length - 1; row += 1) {
       const z = (townZRoads[row] + townZRoads[row + 1]) * 0.5;
@@ -640,8 +722,21 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
         lots.forEach(lot => {
           if (Math.hypot(lot.x, z + 1) < 25 || isNearLake(lot.x, z)) return;
           const [wall, roof] = palette[index % palette.length];
-          const scale = 1.13 + (index % 4) * 0.035;
-          makeHouse(lot.x, z, wall, roof, lot.rotation, scale);
+          const storefront = storefronts.get(`${lot.x},${z}`);
+          const profile = {
+            id: `house-${Math.round(lot.x)}-${Math.round(z)}`,
+            name: storefront?.name || `Casa ${String(index + 1).padStart(2, '0')}`,
+            shop: Boolean(storefront),
+            width: storefront ? 4.05 : 3.72,
+            depth: storefront ? 3.35 : 2.96,
+            wallHeight: storefront ? 2.32 : 2.18,
+            roofHeight: storefront ? 1.62 : 1.56 + (index % 3) * 0.08,
+            roofType: storefront || index % 3 === 1 ? 'gable' : 'pyramid',
+            upperLevel: !storefront && (index % 8 === 3 || index % 11 === 5),
+            awningColor: storefront?.awningColor
+          };
+          const scale = storefront ? 1.31 : 1.34 + (index % 4) * 0.04;
+          makeHouse(lot.x, z, wall, roof, lot.rotation, scale, profile);
           index += 1;
         });
       }
@@ -651,6 +746,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
   function makeCar(x, z, color, rotation = 0) {
     const car = new THREE.Group(); car.position.set(x, 0, z); car.rotation.y = rotation; world.add(car);
     addHouseCollider(x, z, 1.08, 1.86, rotation, 1.8);
+    addMapFeature({ id: `car-${Math.round(x)}-${Math.round(z)}`, kind: 'car', x, z, rotation, halfX: 1.08, halfZ: 1.86, color: `#${Number(color).toString(16).padStart(6, '0')}`, label: 'Auto' });
     const bodyMaterial = mat(color);
     const trim = mat(0x39434b);
     const glass = new THREE.MeshStandardMaterial({ color: 0x9bb4b6, roughness: 0.32, metalness: 0.08, transparent: true, opacity: 0.86 });
@@ -667,6 +763,18 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
       const lamp = addMesh(new THREE.BoxGeometry(0.32, 0.16, 0.06), mat(0xffe4a5), car, false); lamp.position.set(wx, 0.67, 1.67);
     });
     return car;
+  }
+
+  function makeTrashBin(x, z, rotation = 0, tint = 0x637f78) {
+    const bin = new THREE.Group(); bin.position.set(x, 0, z); bin.rotation.y = rotation; world.add(bin);
+    addCircleCollider(x, z, 0.38, true, 'solid', 1.2);
+    const body = addMesh(new THREE.BoxGeometry(0.7, 0.84, 0.64), mat(tint), bin, false); body.position.y = 0.46;
+    const lid = addMesh(new THREE.BoxGeometry(0.78, 0.14, 0.72), mat(0x435d5e), bin, false); lid.position.y = 0.94;
+    const handle = addMesh(new THREE.BoxGeometry(0.24, 0.07, 0.13), mat(0x293f49), bin, false); handle.position.set(0, 1.04, 0.02);
+    const front = addMesh(new THREE.BoxGeometry(0.32, 0.26, 0.035), mat(0xd9d0b9), bin, false); front.position.set(0, 0.57, 0.34);
+    const badge = addMesh(new THREE.BoxGeometry(0.17, 0.08, 0.04), mat(0x628783), bin, false); badge.position.set(0, 0.58, 0.37);
+    addMapFeature({ id: `bin-${mapFeatures.filter(feature => feature.kind === 'bin').length + 1}`, kind: 'bin', subtype: 'recycling', x, z, rotation, halfX: 0.4, halfZ: 0.37, color: '#58716b', label: 'Cesto' });
+    return bin;
   }
 
   function makeVillager(x, z, colors, route, phase = 0, profile = {}) {
@@ -722,13 +830,25 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
   }
 
   function populateVillageLife() {
+    const extraLampSpots = [
+      [-39.5, -18.5], [39.5, -18.5], [-39.5, 16.5], [39.5, 16.5],
+      [-39.5, 51.5], [39.5, 51.5], [-68, 83], [68, 83]
+    ];
+    extraLampSpots.forEach(([x, z], i) => makeLamp(x, z, i * 0.61 + 0.2, 0.72));
     const carSpots = [
       [-4.1, -25, 0xd5a176, 0], [4.1, 24, 0x718a96, 0],
       [-40.2, 15, 0xc6b77e, 0], [40.2, -54, 0x927f8d, 0],
       [-76.2, 50, 0x84977e, 0], [76.2, -50, 0xb77868, 0],
-      [-40.2, 86, 0x8b9eaa, 0], [40.2, 86, 0xd0ad75, 0]
+      [-40.2, 86, 0x8b9eaa, 0], [40.2, 86, 0xd0ad75, 0],
+      [-32.4, -53, 0x826d84, 0], [32.4, 51.5, 0xd0a56c, 0],
+      [-68.1, -18.5, 0x738996, 0], [68.1, 51.5, 0xc27b69, 0]
     ];
     carSpots.forEach(([x, z, color, rotation]) => makeCar(x, z, color, rotation));
+    const binSpots = [
+      [-18, -27], [18, -27], [-18, 16], [18, 16], [-54, -18], [54, -18],
+      [-54, 51], [54, 51], [-18, 86], [18, 86]
+    ];
+    binSpots.forEach(([x, z], i) => makeTrashBin(x, z, (i % 2) * Math.PI, i % 3 === 0 ? 0x6e8270 : 0x637f78));
     const routes = [
       { points: [[-72, -36], [72, -36], [72, 34], [-72, 34]] },
       { points: [[-72, 69], [72, 69], [72, 104], [-72, 104]] },
@@ -742,8 +862,8 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
       { body: 0xa88862, skin: 0xe7c39e, hair: 0x54443d, accent: 0x87a59d },
       { body: 0x7481a1, skin: 0xd9ae8a, hair: 0x594d4e, accent: 0xe0b99a }
     ];
-    const names = ['Lola', 'Beto', 'Mimi', 'Toto', 'Rosa', 'Nico', 'Luz', 'Paco', 'Coco', 'Tina', 'Bimba', 'Milo', 'Nina', 'Chispa', 'Pipo', 'Mora', 'Rulo', 'Pepa'];
-    for (let i = 0; i < 18; i += 1) {
+    const names = ['Lola', 'Beto', 'Mimi', 'Toto', 'Rosa', 'Nico', 'Luz', 'Paco', 'Coco', 'Tina', 'Bimba', 'Milo', 'Nina', 'Chispa', 'Pipo', 'Mora', 'Rulo', 'Pepa', 'Lía', 'Tadeo', 'Miel', 'Ciro', 'Nora', 'Tula'];
+    for (let i = 0; i < 24; i += 1) {
       makeVillager(0, 0, villagerColors[i % villagerColors.length], routes[i % routes.length], i * 19.4, { name: names[i], role: ['jardinera', 'cartero', 'pescador', 'panadera'][i % 4] });
     }
     makeMerchantStall(merchantSpot.x, merchantSpot.z - 3.05);
@@ -1636,6 +1756,25 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     return false;
   }
 
+  function getMapBounds() {
+    const bounds = { minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity };
+    const include = (x, z, halfX = 0, halfZ = halfX, rotation = 0) => {
+      const cos = Math.abs(Math.cos(rotation)); const sin = Math.abs(Math.sin(rotation));
+      const extentX = cos * halfX + sin * halfZ;
+      const extentZ = sin * halfX + cos * halfZ;
+      bounds.minX = Math.min(bounds.minX, x - extentX); bounds.maxX = Math.max(bounds.maxX, x + extentX);
+      bounds.minZ = Math.min(bounds.minZ, z - extentZ); bounds.maxZ = Math.max(bounds.maxZ, z + extentZ);
+    };
+    roadSegments.forEach(road => include(road.x, road.z, road.width * 0.5, road.depth * 0.5));
+    mountainMapPoints.forEach(mountain => include(mountain.x, mountain.z, mountain.radius * 1.55, mountain.radius * 1.55));
+    lakeZones.forEach(lake => include(lake.x, lake.z, lake.rx, lake.rz));
+    mapFeatures.forEach(feature => include(feature.x, feature.z, feature.halfX, feature.halfZ, feature.rotation));
+    caves.forEach(cave => include(cave.x, cave.z, cave.openingRadius + 2));
+    include(digZone.x, digZone.z, 5, 5); include(merchantSpot.x, merchantSpot.z, 3, 3); include(spawnSpot.x, spawnSpot.z, 4, 4);
+    const margin = 7;
+    return { minX: bounds.minX - margin, maxX: bounds.maxX + margin, minZ: bounds.minZ - margin, maxZ: bounds.maxZ + margin };
+  }
+
   function getMapState() {
     const quest = getQuestState();
     const questDefinition = quests[questStage];
@@ -1657,6 +1796,14 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
       mountains: mountainMapPoints.map(mountain => ({ ...mountain })),
       lakes: lakeZones.map(lake => ({ ...lake })),
       caves: caves.map(({ id, index, x, z, resourceTaken }) => ({ id, index, x, z, resourceTaken })),
+      features: [
+        ...mapFeatures.map(feature => ({ ...feature })),
+        ...villagers.map(villager => ({
+          id: `person-${villager.name}`, kind: 'person', x: villager.person.position.x, z: villager.person.position.z,
+          rotation: villager.person.rotation.y, halfX: 0.24, halfZ: 0.24, color: '#8b8375', label: villager.name
+        }))
+      ],
+      bounds: getMapBounds(),
       merchant: { x: merchantSpot.x, z: merchantSpot.z },
       quest
     };
@@ -2012,8 +2159,9 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     const targetCameraHeight = cameraHeight + (running ? 1.05 : 0) - (divingView ? 0.9 : 0);
     const desired = new THREE.Vector3(focusX + 10, targetCameraHeight, focusZ + 11);
     const easedCamera = camera.position.clone().lerp(desired, 1 - Math.exp(-6.5 * dt));
-    const cameraTarget = new THREE.Vector3(focusX, 0, focusZ);
-    camera.position.copy(resolveCameraBoom(cameraTarget, easedCamera));
+    // Conserva el brazo isométrico estable: recortarlo al tocar una casa baja
+    // llevaba la cámara casi al suelo y partía la escena en dos.
+    camera.position.copy(easedCamera);
     camera.lookAt(focusX, 0, focusZ);
     sun.position.x = player.position.x - 12; sun.position.z = player.position.z + 10;
     renderer.render(scene, camera);
