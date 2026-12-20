@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#f8f0d9">
-  <title>El pequeño mundo de Pompompurin</title>
+  <meta name="theme-color" content="#172038">
+  <title>La aldea nocturna de Pompompurin</title>
   <link rel="stylesheet" href="./style.css">
   <script type="importmap">
     {
@@ -15,33 +15,39 @@
   </script>
 </head>
 <body>
-  <main class="game-shell" aria-label="Juego El pequeño mundo de Pompompurin">
-    <canvas id="world" aria-label="Pradera interactiva de Pompompurin"></canvas>
+  <main class="game-shell" aria-label="Juego La aldea nocturna de Pompompurin">
+    <canvas id="world" aria-label="Aldea nocturna ilustrada de Pompompurin"></canvas>
+    <div class="paper-grain" aria-hidden="true"></div>
 
     <header class="hud top-hud">
       <div class="brand-lockup">
         <span class="eyebrow">Un pequeño mundo por descubrir</span>
-        <h1>El pequeño mundo<br class="wide-only"> de Pompompurin</h1>
+        <h1>La aldea nocturna<br class="wide-only"> de Pompompurin</h1>
       </div>
-      <div class="key-counter" aria-live="polite" aria-atomic="true">
-        <span class="key-icon" aria-hidden="true">⌁</span>
-        <span id="progress">0 / 3</span>
-        <span class="counter-label">llaves</span>
+      <div class="top-actions">
+        <button id="sound-toggle" class="sound-toggle" type="button" aria-label="Silenciar sonido" aria-pressed="true" title="Silenciar sonido">
+          <span id="sound-icon" aria-hidden="true">♫</span><span id="sound-label">Sonido</span>
+        </button>
+        <div class="key-counter" aria-live="polite" aria-atomic="true">
+          <span class="key-icon" aria-hidden="true">✦</span>
+          <span id="progress">0 / 3</span>
+          <span class="counter-label">llaves</span>
+        </div>
       </div>
     </header>
 
     <section class="hud guide-card" aria-label="Instrucciones">
-      <p class="guide-title">Explora con calma</p>
-      <p>Recorre la pradera, busca las tres llaves y llévalas hasta el cofre.</p>
+      <p class="guide-title">Una noche para explorar</p>
+      <p>Recorre los senderos, escarba donde quieras y encuentra las tres llaves.</p>
       <div class="legend" aria-label="Leyenda de controles">
         <span><b class="keycap">WASD</b> / <b class="keycap">← ↑ ↓ →</b> mover</span>
         <span><b class="keycap">Espacio</b> / <b class="keycap">E</b> escarbar</span>
       </div>
     </section>
 
-    <div id="status" class="status-pill" role="status" aria-live="polite">Cargando el mundo…</div>
+    <div id="status" class="status-pill" role="status" aria-live="polite">Preparando la aldea…</div>
     <div id="error" class="error-banner" role="alert" hidden>
-      <strong>No pudimos abrir la pradera.</strong>
+      <strong>No pudimos abrir la aldea.</strong>
       <span>Recarga la página para intentarlo de nuevo.</span>
       <button id="retry" class="text-button" type="button">Reintentar</button>
     </div>
@@ -60,11 +66,11 @@
 
     <section id="orientation-lock" class="orientation-lock" hidden aria-labelledby="orientation-title" aria-describedby="orientation-copy">
       <div class="orientation-card" role="dialog" aria-modal="true">
-        <span class="orientation-icon" aria-hidden="true">↻</span>
-        <p class="eyebrow">Un momento</p>
+        <span class="orientation-icon" aria-hidden="true"><span></span></span>
+        <p class="eyebrow">La aldea te espera</p>
         <h2 id="orientation-title">Gira tu teléfono</h2>
-        <p id="orientation-copy">Este pequeño mundo está diseñado para jugar en vertical. Gira el dispositivo para descubrir la pradera.</p>
-        <button id="portrait-button" class="primary-button" type="button">Usar vertical</button>
+        <p id="orientation-copy">Este mundo se disfruta mejor en horizontal. Gira el dispositivo para continuar.</p>
+        <button id="landscape-button" class="primary-button" type="button">Intentar horizontal</button>
         <p id="orientation-help" class="orientation-help" role="status" aria-live="polite"></p>
       </div>
     </section>
@@ -74,9 +80,9 @@
     <div class="paper">
       <button id="close-win" class="close-button" type="button" aria-label="Cerrar ventana de victoria">×</button>
       <span class="confetti" aria-hidden="true">✦</span>
-      <p class="eyebrow">La pradera guarda sorpresas</p>
+      <p class="eyebrow">Una sorpresa bajo las estrellas</p>
       <h2 id="win-title">¡Feliz cumpleaños!</h2>
-      <p class="win-copy">Has encontrado todas las llaves y abierto el cofre. Que este pequeño mundo te regale muchos momentos dulces.</p>
+      <p class="win-copy">Has encontrado todas las llaves y abierto el cofre. Que esta pequeña aldea te regale muchos momentos dulces.</p>
       <p class="editable-note">Este mensaje puede editarse para tu celebración.</p>
       <button id="reset-button" class="primary-button" type="button">Jugar de nuevo</button>
     </div>

@@ -1,4 +1,5 @@
 import { initWorld } from './world.js';
+import { createSoundKit } from './audio.js';
 
 const canvas = document.querySelector('#world');
 const progress = document.querySelector('#progress');
@@ -9,9 +10,12 @@ const digButton = document.querySelector('#dig-button');
 const modal = document.querySelector('#win-modal');
 const closeWin = document.querySelector('#close-win');
 const resetButton = document.querySelector('#reset-button');
+const soundToggle = document.querySelector('#sound-toggle');
+const soundIcon = document.querySelector('#sound-icon');
+const soundLabel = document.querySelector('#sound-label');
 const movementButtons = [...document.querySelectorAll('[data-direction]')];
 const orientationLock = document.querySelector('#orientation-lock');
-const portraitButton = document.querySelector('#portrait-button');
+const landscapeButton = document.querySelector('#landscape-button');
 const orientationHelp = document.querySelector('#orientation-help');
 
 let world = null;
@@ -22,14 +26,24 @@ const pressTimes = new Map();
 const MIN_TAP_MOVE_MS = 280;
 let orientationFrame = 0;
 let dispatchingResize = false;
-const mobileLandscapeQuery = window.matchMedia('(orientation: landscape) and (max-width: 950px) and (max-height: 600px) and (pointer: coarse)');
+const mobilePortraitQuery = window.matchMedia('(orientation: portrait) and (max-width: 900px) and (pointer: coarse)');
+
+const soundKit = createSoundKit({
+  onChange: enabled => {
+    soundToggle.setAttribute('aria-pressed', String(enabled));
+    soundToggle.setAttribute('aria-label', enabled ? 'Silenciar sonido' : 'Activar sonido');
+    soundToggle.title = enabled ? 'Silenciar sonido' : 'Activar sonido';
+    soundIcon.textContent = enabled ? '♫' : '×';
+    soundLabel.textContent = enabled ? 'Sonido' : 'Silencio';
+  }
+});
 
 function showStatus(message, temporary = true) {
   if (!message) return;
   status.textContent = message;
   status.classList.add('visible');
   window.clearTimeout(statusTimer);
-  if (temporary) statusTimer = window.setTimeout(() => status.classList.remove('visible'), 2600);
+  if (temporary) statusTimer = window.setTimeout(() => status.classList.remove('visible'), 2800);
 }
 
 function setProgress(value) {
@@ -38,19 +52,20 @@ function setProgress(value) {
 }
 
 function stopAllMovement() {
-  releaseTimers.forEach((timer) => window.clearTimeout(timer));
+  releaseTimers.forEach(timer => window.clearTimeout(timer));
   releaseTimers.clear();
   pressTimes.clear();
   for (const direction of heldDirections) {
     try { world?.move(direction, false); } catch (_) { /* world may be unloading */ }
   }
   heldDirections.clear();
-  movementButtons.forEach((button) => button.classList.remove('is-held'));
+  movementButtons.forEach(button => button.classList.remove('is-held'));
 }
 
 function startMoving(button) {
   const direction = button.dataset.direction;
   if (!direction || !world) return;
+  soundKit.unlock();
   const pendingRelease = releaseTimers.get(direction);
   if (pendingRelease) {
     window.clearTimeout(pendingRelease);
@@ -85,6 +100,7 @@ function stopMoving(button) {
 
 function dig() {
   if (!world) return;
+  soundKit.unlock();
   world.dig();
 }
 
@@ -102,14 +118,15 @@ function closeVictory() {
 function bootWorld() {
   error.hidden = true;
   status.classList.add('visible');
-  status.textContent = 'Cargando el mundo…';
+  status.textContent = 'Preparando la aldea…';
   try {
     world = initWorld({
-      onStatus: (message) => showStatus(message),
+      onStatus: message => showStatus(message),
       onProgress: setProgress,
       onWin: openVictory,
+      onSound: name => soundKit.play(name),
       onReady: () => {
-        status.textContent = 'Explora la pradera y busca una llave';
+        status.textContent = 'Explora la aldea y busca tres llaves';
         status.classList.add('visible');
         window.clearTimeout(statusTimer);
         statusTimer = window.setTimeout(() => status.classList.remove('visible'), 3600);
@@ -118,7 +135,6 @@ function bootWorld() {
     if (!world || typeof world.move !== 'function' || typeof world.dig !== 'function') {
       throw new Error('La interfaz del mundo no está disponible.');
     }
-    // Útil para revisar el estado desde la consola durante futuras iteraciones.
     window.pompompurin = world;
   } catch (reason) {
     world = null;
@@ -128,13 +144,13 @@ function bootWorld() {
   }
 }
 
-function isMobileLandscape() {
-  return mobileLandscapeQuery.matches;
+function isMobilePortrait() {
+  return mobilePortraitQuery.matches;
 }
 
 function updateOrientationLock() {
   if (dispatchingResize) return;
-  const locked = isMobileLandscape();
+  const locked = isMobilePortrait();
   orientationLock.hidden = !locked;
   orientationLock.setAttribute('aria-hidden', String(!locked));
   if (locked) stopAllMovement();
@@ -146,25 +162,32 @@ function updateOrientationLock() {
   });
 }
 
-async function requestPortrait() {
+async function requestLandscape() {
   orientationHelp.textContent = '';
+  soundKit.unlock();
   try {
-    if (document.documentElement.requestFullscreen && !document.fullscreenElement) await document.documentElement.requestFullscreen();
-    if (screen.orientation?.lock) await screen.orientation.lock('portrait');
-    else orientationHelp.textContent = 'Tu navegador no permite bloquear la orientación. Gira el teléfono a vertical para continuar.';
+    if (document.documentElement.requestFullscreen && !document.fullscreenElement) {
+      await document.documentElement.requestFullscreen();
+    }
+    if (screen.orientation?.lock) {
+      await screen.orientation.lock('landscape');
+    } else {
+      orientationHelp.textContent = 'Este navegador no puede girar la pantalla automáticamente. Gira el teléfono en horizontal para continuar.';
+    }
   } catch (_) {
-    orientationHelp.textContent = 'No se pudo bloquear la orientación automáticamente. Gira el teléfono a vertical para continuar.';
+    orientationHelp.textContent = 'El navegador requiere que gires el teléfono manualmente a horizontal para continuar.';
   }
+  soundKit.play('orient');
   updateOrientationLock();
 }
 
-movementButtons.forEach((button) => {
-  button.addEventListener('pointerdown', (event) => {
+movementButtons.forEach(button => {
+  button.addEventListener('pointerdown', event => {
     event.preventDefault();
     button.setPointerCapture?.(event.pointerId);
     startMoving(button);
   });
-  button.addEventListener('pointerup', (event) => {
+  button.addEventListener('pointerup', event => {
     event.preventDefault();
     stopMoving(button);
   });
@@ -172,11 +195,16 @@ movementButtons.forEach((button) => {
   button.addEventListener('lostpointercapture', () => stopMoving(button));
 });
 
-portraitButton.addEventListener('click', requestPortrait);
+landscapeButton.addEventListener('click', requestLandscape);
+soundToggle.addEventListener('click', () => {
+  const next = !soundKit.isEnabled();
+  soundKit.setEnabled(next);
+  if (next) soundKit.unlock();
+  soundKit.play('ui');
+});
 window.addEventListener('resize', updateOrientationLock, { passive: true });
-window.addEventListener('orientationchange', () => window.setTimeout(updateOrientationLock, 80), { passive: true });
-mobileLandscapeQuery.addEventListener?.('change', updateOrientationLock);
-
+window.addEventListener('orientationchange', () => window.setTimeout(updateOrientationLock, 100), { passive: true });
+mobilePortraitQuery.addEventListener?.('change', updateOrientationLock);
 digButton.addEventListener('click', dig);
 window.addEventListener('blur', stopAllMovement);
 document.addEventListener('visibilitychange', () => {
@@ -185,29 +213,34 @@ document.addEventListener('visibilitychange', () => {
 
 function closeAndRestart() {
   closeVictory();
+  soundKit.play('reset');
   world?.reset();
   showStatus('La aventura comienza de nuevo');
 }
 
 closeWin.addEventListener('click', closeAndRestart);
-modal.addEventListener('cancel', (event) => {
+modal.addEventListener('cancel', event => {
   event.preventDefault();
   closeAndRestart();
 });
-modal.addEventListener('click', (event) => {
+modal.addEventListener('click', event => {
   if (event.target === modal) closeAndRestart();
 });
-resetButton.addEventListener('click', () => {
-  closeAndRestart();
+resetButton.addEventListener('click', closeAndRestart);
+retry.addEventListener('click', () => {
+  soundKit.unlock();
+  soundKit.play('ui');
+  bootWorld();
 });
-retry.addEventListener('click', bootWorld);
 
-// No se registran listeners de teclado aquí: world.js gestiona WASD, flechas, Espacio y E.
+// El audio ambiental se crea al primer gesto: los navegadores móviles no permiten autoplay.
+document.addEventListener('pointerdown', () => soundKit.unlock(), { once: true, capture: true });
+document.addEventListener('keydown', () => soundKit.unlock(), { once: true, capture: true });
+
 if (canvas) {
   bootWorld();
   updateOrientationLock();
-}
-else {
+} else {
   error.hidden = false;
   error.querySelector('span').textContent = 'No encontramos el lienzo del mundo.';
 }
