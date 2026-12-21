@@ -53,7 +53,7 @@
       <div class="inventory-heading"><strong>Inventario</strong><span><b id="inventory-used">0</b>/<b id="inventory-capacity">8</b> espacios</span></div>
       <div id="inventory-slots" class="inventory-slots" role="group" aria-label="Espacios de mochila"></div>
       <div class="inventory-footer"><span id="backpack-status">Mochila básica · mejora con Don Tacho</span><span><b id="coin-count">0</b> monedas · <span id="tool-name">Manos</span></span></div>
-      <span id="inventory-dirt" hidden>0</span><span id="inventory-stone" hidden>0</span><span id="inventory-crystal" hidden>0</span><span id="inventory-apple" hidden>0</span><span id="inventory-bread" hidden>0</span><span id="inventory-pudding" hidden>0</span>
+      <span id="inventory-dirt" hidden>0</span><span id="inventory-stone" hidden>0</span><span id="inventory-crystal" hidden>0</span><span id="inventory-apple" hidden>0</span><span id="inventory-bread" hidden>0</span><span id="inventory-pudding" hidden>0</span><span id="inventory-water" hidden>0</span>
     </section>
 
     <aside class="hud needs-panel" aria-label="Estado y hora del mundo">
@@ -110,9 +110,9 @@
 	    <div class="adventure-grid">
 	      <section class="adventure-map-card" aria-labelledby="map-heading">
 	        <div class="adventure-section-heading"><h3 id="map-heading">Mapa de la aldea</h3><span>N ↑</span></div>
-        <canvas id="adventure-map" width="480" height="480" role="img" aria-label="Mapa detallado con caminos, casas, comercios, comida, autos, faroles, vecinos, lobos, montañas, minas, lagos, cuevas y el destino de la misión"></canvas>
+        <canvas id="adventure-map" width="480" height="480" role="img" aria-label="Mapa detallado con caminos, casas, pueblos, fuentes, comercios, comida, autos, faroles, vecinos, lobos, montañas, minas, lagos, cuevas y el destino de la misión"></canvas>
         <div class="map-legend" aria-label="Símbolos del mapa">
-          <span><i class="legend-player"></i>Tú</span><span><i class="legend-destination"></i>Destino</span><span><i class="legend-home"></i>Casa de Pompompurin</span><span><i class="legend-house"></i>Casa</span><span><i class="legend-shop"></i>Comercio</span><span><i class="legend-food"></i>Comida</span><span><i class="legend-car"></i>Auto</span><span><i class="legend-bin"></i>Cesto</span><span><i class="legend-lamp"></i>Farol</span><span><i class="legend-person"></i>Vecino</span><span><i class="legend-animal"></i>Lobo</span><span><i class="legend-cave"></i>Cueva</span><span><i class="legend-mine"></i>Mina</span><span><i class="legend-trail"></i>Sendero de montaña</span><span><i class="legend-market"></i>Mercado</span>
+          <span><i class="legend-player"></i>Tú</span><span><i class="legend-destination"></i>Destino</span><span><i class="legend-home"></i>Casa de Pompompurin</span><span><i class="legend-settlement"></i>Pueblo</span><span><i class="legend-water"></i>Agua</span><span><i class="legend-house"></i>Casa</span><span><i class="legend-shop"></i>Comercio</span><span><i class="legend-food"></i>Comida</span><span><i class="legend-car"></i>Auto</span><span><i class="legend-bin"></i>Cesto</span><span><i class="legend-lamp"></i>Farol</span><span><i class="legend-person"></i>Vecino</span><span><i class="legend-animal"></i>Lobo</span><span><i class="legend-cave"></i>Cueva</span><span><i class="legend-mine"></i>Mina</span><span><i class="legend-trail"></i>Sendero de montaña</span><span><i class="legend-market"></i>Mercado</span>
 	        </div>
 	      </section>
 	      <section class="adventure-quest-card" aria-live="polite" aria-labelledby="adventure-quest-title">
@@ -123,7 +123,7 @@
 	        <ol id="mission-list" class="mission-list" aria-label="Todas las misiones"></ol>
 	        <p class="adventure-location"><span>Destino</span><strong id="adventure-location">Zona de excavación</strong></p>
 	        <div class="adventure-bag" aria-label="Bolsa">
-	          <span>Monedas <b id="adventure-coins">0</b></span><span>Tierra <b id="adventure-dirt">0</b></span><span>Piedra <b id="adventure-stone">0</b></span><span>Cristal <b id="adventure-crystal">0</b></span>
+	          <span>Monedas <b id="adventure-coins">0</b></span><span>Tierra <b id="adventure-dirt">0</b></span><span>Piedra <b id="adventure-stone">0</b></span><span>Cristal <b id="adventure-crystal">0</b></span><span>Agua <b id="adventure-water">0</b></span>
 	        </div>
 	        <p class="adventure-hint">Las cuevas de las montañas guardan cristales; el mapa marca la entrada que necesitas.</p>
 	      </section>

@@ -6,7 +6,7 @@ import { GLTFLoader } from './GLTFLoader.js';
  * El módulo no crea HTML: dibuja únicamente en el canvas #world y expone
  * el pequeño contrato que consume la interfaz de la página.
  */
-export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = () => {}, onReady = () => {}, onSound = () => {}, onWaterState = () => {}, onEnvironment = () => {}, onEconomy = () => {}, onSocial = () => {}, onPrompt = () => {}, onDamage = () => {}, onFoodEaten = () => {} } = {}) {
+export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = () => {}, onReady = () => {}, onSound = () => {}, onWaterState = () => {}, onWaterDrunk = () => {}, onEnvironment = () => {}, onEconomy = () => {}, onSocial = () => {}, onPrompt = () => {}, onDamage = () => {}, onFoodEaten = () => {} } = {}) {
   const canvas = document.querySelector('#world');
   if (!canvas) return { move() {}, dig() {}, reset() {}, socialAction() {}, getState: () => null };
 
@@ -91,6 +91,10 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     { x: 88, z: -20, rx: 14, rz: 10.5, name: 'Laguna este' },
     { x: 47, z: 126, rx: 18, rz: 13.5, name: 'Lago del sur' }
   ];
+  const outlyingSettlements = [
+    { id: 'fuenteclara', name: 'Fuenteclara', x: -188, z: -20, waterName: 'Manantial de las Luciérnagas' },
+    { id: 'mirador', name: 'Pradera del Mirador', x: 188, z: 62, waterName: 'Pozo del Mirador' }
+  ];
   const roadSegments = [];
   const addRoadSegment = (x, z, width, depth) => roadSegments.push({ x, z, width, depth });
   const townXRoads = [-108, -72, -36, 0, 36, 72, 108];
@@ -106,6 +110,12 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
       addRoadSegment(-59, z, 88, ROAD_WIDTH);
       addRoadSegment(59, z, 88, ROAD_WIDTH);
     } else addRoadSegment(0, z, 208, ROAD_WIDTH);
+  });
+  outlyingSettlements.forEach(({ x, z }) => {
+    const side = Math.sign(x);
+    addRoadSegment(side * 148, z, 80, 3.6);
+    addRoadSegment(x, z, 44, 3.6);
+    addRoadSegment(x, z, 3.6, 44);
   });
   // Un ramal conecta la casa de Pompompurin y el pequeño barrio del sur con la avenida.
   addRoadSegment(-20, 109.5, 3.1, 11.5);
@@ -134,6 +144,8 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
   const mountainTrails = [];
   const mountainMines = [];
   const mapFeatures = [];
+  const waterSources = [];
+  const settlements = [];
   const miningSites = new Map();
   const mineInteriorLayer = new THREE.Group();
   mineInteriorLayer.visible = false;
@@ -171,6 +183,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     { id: 'bread', name: 'Pan de miel', icon: 'P', price: 5, hunger: 34, health: 4 },
     { id: 'pudding', name: 'Pudín de vainilla', icon: 'D', price: 8, hunger: 48, health: 12 }
   ];
+  const MAX_WATER_BOTTLES = 4;
   const quests = [
     { id: 'first-soil', title: 'Manos a la tierra', item: 'dirt', itemLabel: 'tierra', goal: 3, reward: 8 },
     { id: 'path-repair', title: 'Prepara el sendero', item: 'dirt', itemLabel: 'tierra', goal: 5, reward: 12 },
@@ -180,11 +193,12 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
   let coins = 0;
   let toolTier = 0;
   let backpackOwned = false;
-  const inventory = { dirt: 0, stone: 0, crystal: 0, apple: 0, bread: 0, pudding: 0 };
+  const inventory = { dirt: 0, stone: 0, crystal: 0, apple: 0, bread: 0, pudding: 0, water: 0 };
   let questStage = 0;
   let currentActionPrompt = '';
   let socialConversationOpen = false;
   let activeVillagerConversation = null;
+  let activeWaterSource = null;
   let inputPaused = false;
   let nextPromptAt = 0;
   let nextLampSelectionAt = 0;
@@ -421,7 +435,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
   }
 
   function isCameraPointBlocked(x, z, y) {
-    const clearance = 0.42;
+    const clearance = 0.52;
     for (const obstacle of colliders) {
       const obstacleBottom = obstacle.groundY ?? 0;
       if (obstacle.active === false || y < obstacleBottom - clearance || y > obstacleBottom + (obstacle.height ?? 3.8) + clearance) continue;
@@ -448,10 +462,43 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     const length = offset.length();
     if (length < 1e-6) return desired;
     const direction = offset.multiplyScalar(1 / length);
-    for (let distance = 0.55; distance < length; distance += 0.42) {
+    const pathIsClear = candidate => {
+      const ray = candidate.clone().sub(target);
+      const rayLength = ray.length();
+      if (rayLength < 1e-6) return false;
+      ray.multiplyScalar(1 / rayLength);
+      for (let distance = 0.3; distance < rayLength; distance += 0.28) {
+        const point = target.clone().addScaledVector(ray, distance);
+        if (isCameraPointBlocked(point.x, point.z, point.y)) return false;
+      }
+      return !isCameraPointBlocked(candidate.x, candidate.z, candidate.y);
+    };
+    if (pathIsClear(desired)) return desired;
+
+    // Primero conserva el encuadre isométrico elevando la cámara por encima del techo.
+    for (const lift of [4, 8, 12]) {
+      const raised = desired.clone(); raised.y += lift;
+      if (pathIsClear(raised)) return raised;
+    }
+
+    // Si una fachada tapa la vista, busca un arco lateral despejado antes de acercar la cámara.
+    const horizontalLength = Math.hypot(direction.x, direction.z);
+    const preferredAngle = Math.atan2(direction.z, direction.x);
+    for (const turn of [Math.PI / 6, -Math.PI / 6, Math.PI / 4, -Math.PI / 4, Math.PI / 3, -Math.PI / 3, Math.PI / 2, -Math.PI / 2, 2 * Math.PI / 3, -2 * Math.PI / 3, Math.PI]) {
+      const angle = preferredAngle + turn;
+      const alternate = new THREE.Vector3(
+        target.x + Math.cos(angle) * horizontalLength,
+        desired.y,
+        target.z + Math.sin(angle) * horizontalLength
+      );
+      if (pathIsClear(alternate)) return alternate;
+    }
+
+    // En un espacio realmente cerrado, conserva el último punto libre como alternativa final.
+    for (let distance = 0.3; distance < length; distance += 0.28) {
       const point = target.clone().addScaledVector(direction, distance);
       if (isCameraPointBlocked(point.x, point.z, point.y)) {
-        return target.clone().addScaledVector(direction, Math.max(1.15, distance - 0.78));
+        return target.clone().addScaledVector(direction, Math.max(0.18, distance - 0.62));
       }
     }
     return desired;
@@ -648,6 +695,8 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
   function makeFountain(x, z) {
     const fountain = new THREE.Group(); fountain.position.set(x, 0, z); world.add(fountain);
     addCircleCollider(x, z, 2.55, true, 'solid', 2.5);
+    waterSources.push({ id: 'plaza-fountain', name: 'Fuente de la Plaza', x, z, interactionRadius: 2.55 });
+    addMapFeature({ id: 'water-source-plaza', kind: 'water-source', x, z, halfX: 2.55, halfZ: 2.55, color: '#72b7bd', label: 'Fuente de agua' });
     const stone = mat(0x87969a);
     const base = addMesh(new THREE.CylinderGeometry(2.32, 2.5, 0.35, 32), stone, fountain); base.position.y = 0.19;
     const basin = addMesh(new THREE.CylinderGeometry(2.04, 2.16, 0.42, 32, 1, true), mat(0x70858a), fountain); basin.position.y = 0.49;
@@ -665,6 +714,30 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
       fountainRipples.push({ ripple, phase: index * 1.9 });
     });
     fountain.userData.droplet = droplet;
+  }
+
+  function makeWaterSpring(x, z, name, id) {
+    const spring = new THREE.Group(); spring.position.set(x, 0, z); world.add(spring);
+    addCircleCollider(x, z, 1.34, true, 'solid', 1.3);
+    const base = addMesh(new THREE.CylinderGeometry(1.3, 1.46, 0.3, 20), mat(0x8a9993), spring); base.position.y = 0.15;
+    const basin = addMesh(new THREE.CylinderGeometry(1.14, 1.24, 0.3, 20, 1, true), mat(0x697f7c), spring); basin.position.y = 0.34;
+    const rim = addMesh(new THREE.TorusGeometry(1.16, 0.12, 7, 28), mat(0xc5b28d), spring, false); rim.rotation.x = Math.PI / 2; rim.position.y = 0.48;
+    const water = addMesh(new THREE.CircleGeometry(1.03, 28), waterMat, spring, false); water.rotation.x = -Math.PI / 2; water.position.y = 0.43;
+    const stoneColors = [0x718781, 0x9aa99a, 0x8d9c91, 0x7c9089];
+    for (let i = 0; i < 4; i += 1) {
+      const stone = addMesh(new THREE.DodecahedronGeometry(0.27, 0), mat(stoneColors[i]), spring, false);
+      const angle = i * Math.PI / 2 + 0.35;
+      stone.position.set(Math.cos(angle) * 1.28, 0.3, Math.sin(angle) * 1.28);
+      stone.scale.set(1.25, 0.8, 1.05);
+    }
+    const marker = makeLabel(name, '#fff2d4'); marker.position.set(0, 1.18, 0); marker.scale.set(2.35, 0.66, 1); spring.add(marker);
+    [0.46, 0.83].forEach((radius, index) => {
+      const ripple = addMesh(new THREE.TorusGeometry(radius, 0.022, 5, 28), new THREE.MeshBasicMaterial({ color: 0xa2e5dc, transparent: true, opacity: 0.28, depthWrite: false }), spring, false);
+      ripple.rotation.x = Math.PI / 2; ripple.position.y = 0.445 + index * 0.004;
+      fountainRipples.push({ ripple, phase: index * 1.55 + x * 0.03 });
+    });
+    waterSources.push({ id, name, x, z, interactionRadius: 1.34 });
+    addMapFeature({ id: `water-source-${id}`, kind: 'water-source', x, z, halfX: 1.42, halfZ: 1.42, color: '#72b7bd', label: name });
   }
 
   function makeLamp(x, z, phase = 0, baseIntensity = 1.02) {
@@ -886,6 +959,56 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     });
   }
 
+  function makeOutlyingVillages() {
+    const layouts = [
+      {
+        settlement: outlyingSettlements[0],
+        palette: [[0xc6ad8a, 0x795e61], [0xa7b2a2, 0x5a7180], [0xd9bd83, 0x7d6b5d], [0xa7b0a7, 0x79677e], [0xc6a68a, 0x815e53], [0x9eafa3, 0x6b7770]],
+        residents: [
+          { name: 'Nara', role: 'apicultora', phase: 18, colors: { body: 0xd0a45f, skin: 0xe8bd91, hair: 0x594c49, accent: 0x9aaa74 } },
+          { name: 'Teo', role: 'guardabosques', phase: 43, colors: { body: 0x718c76, skin: 0xdcb18d, hair: 0x473f3d, accent: 0xd9b8a0 } }
+        ]
+      },
+      {
+        settlement: outlyingSettlements[1],
+        palette: [[0xc5b296, 0x698080], [0xabb59c, 0x77647b], [0xd8bd8a, 0x8a6c59], [0xa2b5b0, 0x586b82], [0xc4a589, 0x775e57], [0xb5b49a, 0x73765f]],
+        residents: [
+          { name: 'Cata', role: 'pescador', phase: 72, colors: { body: 0x688ca0, skin: 0xe6bb91, hair: 0x55453e, accent: 0xd5c279 } },
+          { name: 'Nube', role: 'jardinera', phase: 96, colors: { body: 0x9c7b9a, skin: 0xd8aa88, hair: 0x4e4349, accent: 0xe2d0a2 } }
+        ]
+      }
+    ];
+    layouts.forEach((layout, villageIndex) => {
+      const settlement = layout.settlement;
+      const { x, z } = settlement;
+      settlements.push({ id: settlement.id, name: settlement.name, x, z });
+      addMapFeature({ id: `settlement-${settlement.id}`, kind: 'settlement', x, z, halfX: 6, halfZ: 6, color: villageIndex ? '#8da396' : '#b7a36f', label: settlement.name });
+      const plaza = addMesh(new THREE.CircleGeometry(5.9, 40), makeCobbleMaterial(11.8, 11.8), world, false);
+      plaza.rotation.x = -Math.PI / 2; plaza.position.set(x, -0.028, z);
+      const homes = [
+        { dx: -18, dz: -16, rotation: 0 }, { dx: 18, dz: -16, rotation: 0 },
+        { dx: -18, dz: 16, rotation: Math.PI }, { dx: 18, dz: 16, rotation: Math.PI },
+        { dx: 0, dz: -28, rotation: 0 }, { dx: 0, dz: 28, rotation: Math.PI }
+      ];
+      homes.forEach((home, index) => {
+        const [wall, roof] = layout.palette[index];
+        makeHouse(x + home.dx, z + home.dz, wall, roof, home.rotation, 1.02 + (index % 3) * 0.035, {
+          id: `${settlement.id}-home-${index + 1}`, name: `${settlement.name} · Casa ${index + 1}`,
+          width: 3.38 + (index % 2) * 0.16, depth: 2.72, wallHeight: 2.0 + (index % 2) * 0.08,
+          roofHeight: 1.46 + (index % 3) * 0.08, roofType: index % 2 ? 'gable' : 'pyramid',
+          upperLevel: index === 2 || index === 5
+        });
+      });
+      makeWaterSpring(x, z, settlement.waterName, settlement.id);
+      [[-9, -7], [9, -7], [-9, 7], [9, 7]].forEach(([dx, dz], index) => makeLamp(x + dx, z + dz, index * 0.74 + villageIndex, 0.7));
+      makeBench(x - 8, z + 4.5, 0, villageIndex ? 0x856b53 : 0x987858);
+      makeBench(x + 8, z - 4.5, Math.PI, villageIndex ? 0x987858 : 0x856b53);
+      [[-29, -29], [29, -29], [-29, 29], [29, 29]].forEach(([dx, dz], index) => makeTree(x + dx, z + dz, 0.82 + (index % 2) * 0.08));
+      const route = { points: [[x - 22, z - 18], [x, z - 18], [x + 22, z - 18], [x + 22, z + 18], [x, z + 18], [x - 22, z + 18]] };
+      layout.residents.forEach((resident, index) => makeVillager(x - 22 + index * 5, z - 18, resident.colors, route, resident.phase, { name: resident.name, role: resident.role, favorite: villageIndex ? 'las vistas de la pradera' : 'la miel de azahar' }));
+    });
+  }
+
   function makeCar(x, z, color, rotation = 0) {
     const car = new THREE.Group(); car.position.set(x, 0, z); car.rotation.y = rotation; world.add(car);
     addHouseCollider(x, z, 1.08, 1.86, rotation, 1.8);
@@ -961,11 +1084,14 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
       return Math.hypot(next[0] - point[0], next[1] - point[1]);
     });
     const collider = addCircleCollider(x, z, 0.26, true, 'villager', 1.65);
-    const baseSpeed = profile.role === 'comerciante' ? 0.26 : 0.58 + (phase % 3) * 0.09;
+    const roleSpeeds = { comerciante: 0.26, 'vendedor-comida': 0.24, cartero: 0.82, pescador: 0.43, panadera: 0.48, jardinera: 0.52, apicultora: 0.45, guardabosques: 0.7 };
+    const baseSpeed = roleSpeeds[profile.role] || (0.58 + (phase % 3) * 0.09);
     villagers.push({
       person, route: route.points, lengths, total: lengths.reduce((sum, length) => sum + length, 0),
       distance: phase, speed: baseSpeed, baseSpeed, phase, collider, armGroups, legGroups,
       name: profile.name || 'Aldeano', role: profile.role || 'vecino', activity: 'paseando',
+      favorite: profile.favorite || ['los atardeceres', 'el pan recién hecho', 'las flores silvestres', 'las luciérnagas'][Math.floor(phase) % 4],
+      lastDialogueIndex: -1, lastAdviceIndex: -1, dialogueVisits: 0, pauseUntil: 0,
       thinkAt: worldTimeSeconds + 4 + (phase % 8), aiSeed: Math.floor(phase * 7.3), travelSign: 1
     });
   }
@@ -1038,18 +1164,30 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
         const gameMinutes = (360 + worldTimeSeconds * 3) % 1440;
         const hour = gameMinutes / 60;
         const choice = Math.floor(worldTimeSeconds / 10 + villager.aiSeed);
-        if (weather.type === 'rain') {
+        const routines = {
+          jardinera: ['cuidando las flores', 0.42], cartero: ['repartiendo cartas', 1.1], pescador: ['buscando la laguna', 0.38],
+          panadera: ['llevando pan caliente', 0.48], apicultora: ['revisando las colmenas', 0.4], guardabosques: ['patrullando el sendero', 0.8],
+          comerciante: ['atendiendo el puesto', 0.24], 'vendedor-comida': ['preparando la cocina', 0.22]
+        };
+        const routine = routines[villager.role] || ['paseando', 0.86];
+        if (weather.type === 'tornado') {
+          villager.activity = 'buscando refugio'; villager.speed = villager.baseSpeed * 0.34;
+        } else if (weather.type === 'rain') {
           villager.activity = 'resguardándose'; villager.speed = villager.baseSpeed * 0.38;
         } else if (hour >= 21 || hour < 6) {
           villager.activity = 'descansando'; villager.speed = villager.baseSpeed * 0.2;
-        } else if (hour >= 8 && hour < 17 && choice % 3 === 0) {
-          villager.activity = 'trabajando'; villager.speed = villager.baseSpeed * 0.46;
+        } else if (hour >= 7 && hour < 19 && choice % 7 === 0) {
+          villager.activity = 'tomando un respiro'; villager.speed = 0;
+          villager.pauseUntil = worldTimeSeconds + 2.2 + (choice % 3) * 0.55;
+          villager.thinkAt = villager.pauseUntil;
         } else {
-          villager.activity = 'paseando'; villager.speed = villager.baseSpeed;
+          villager.activity = hour >= 8 && hour < 17 ? routine[0] : 'paseando';
+          villager.speed = villager.baseSpeed * (hour >= 8 && hour < 17 ? routine[1] : 0.9);
         }
         villager.travelSign = choice % 5 === 0 ? -1 : 1;
-        villager.thinkAt = worldTimeSeconds + 8 + (choice % 5) * 2;
+        if (worldTimeSeconds >= villager.pauseUntil) villager.thinkAt = worldTimeSeconds + 8 + (choice % 5) * 2;
       }
+      if (villager.pauseUntil && worldTimeSeconds >= villager.pauseUntil) { villager.pauseUntil = 0; villager.speed = villager.baseSpeed * 0.82; }
       villager.distance = (villager.distance + villager.speed * dt * villager.travelSign + villager.total) % villager.total;
       let distance = villager.distance;
       let segment = 0;
@@ -1800,7 +1938,10 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
   }
 
   function makeFlowers() {
-    const positions = [[-7, 1], [-6, 3], [-2, -6], [3, -5], [6, 2], [5, 6], [-5, 7], [7, -5], [2, 2.5]];
+    const positions = [
+      [-7, 1], [-6, 3], [-2, -6], [3, -5], [6, 2], [5, 6], [-5, 7], [7, -5], [2, 2.5],
+      ...outlyingSettlements.flatMap(({ x, z }) => [[x - 25, z - 27], [x - 13, z - 31], [x + 14, z - 30], [x + 27, z - 22], [x - 27, z + 24], [x + 25, z + 29]])
+    ];
     positions.forEach(([x, z], i) => {
       const flower = new THREE.Group();
       flower.position.set(x, 0, z);
@@ -2023,6 +2164,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
 
   function nearestInteractive() {
     const candidates = [];
+    waterSources.forEach(source => candidates.push({ type: 'water-source', source, distance: Math.max(0, Math.hypot(player.position.x - source.x, player.position.z - source.z) - source.interactionRadius) }));
     keySpots.forEach((position, index) => {
       if (!keysFound[index]) candidates.push({ type: 'key', index, distance: player.position.distanceTo(position) });
     });
@@ -2059,6 +2201,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
         else if (target.type === 'chest') { type = 'chest'; label = 'Abrir cofre'; aria = 'Abrir el cofre'; }
         else if (target.type === 'cave') { type = 'cave'; label = 'Cueva'; aria = 'Examinar la cueva'; }
         else if (target.type === 'mine') { type = 'mine'; label = 'Entrar a mina'; aria = 'Entrar a la galería curva'; }
+        else if (target.type === 'water-source') { type = 'water-source'; label = 'Llenar agua'; aria = `Llenar la cantimplora en ${target.source.name}`; }
         else if (target.villager.role === 'comerciante') { type = 'merchant'; label = 'Comercio'; aria = 'Hablar con el comerciante'; }
         else if (target.villager.role === 'vendedor-comida') { type = 'food-vendor'; label = 'Comprar comida'; aria = 'Comprar comida con Tita Miel'; }
         else { type = 'talk'; label = 'Hablar'; aria = `Hablar con ${target.villager.name}`; }
@@ -2465,27 +2608,49 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     ] });
   }
 
+  function openWaterSource(source) {
+    activeWaterSource = source;
+    const hasRoom = getInventoryUsed() < getCarryCapacity();
+    const bottleLimitReached = inventory.water >= MAX_WATER_BOTTLES;
+    const text = bottleLimitReached
+      ? 'Tu cantimplora lleva suficiente agua por ahora. Bebe una ración para guardar otra.'
+      : hasRoom
+        ? 'El agua está fresca y limpia. Llena una ración para llevarla contigo; cada botella ocupa un espacio de mochila.'
+        : 'La mochila está llena. Bebe o entrega algo antes de llenar otra botella.';
+    showConversation({ speaker: source.name, text, actions: [
+      { id: 'fill-water', label: 'Llenar una botella · gratis', disabled: !hasRoom || bottleLimitReached, primary: true },
+      { id: 'close', label: 'Cerrar' }
+    ] });
+  }
+
   function openVillager(villager) {
     const gameMinutes = (360 + worldTimeSeconds * 3) % 1440;
     const hour = gameMinutes / 60;
     const roleLines = {
-      jardinera: ['Cuido los jardines de la plaza; después de la lluvia, las flores se ven preciosas.', 'Si sigues el sendero de las montañas, encontrarás pinos y una vista bonita del pueblo.'],
-      cartero: ['Llevo cartas por todas las calles. Don Tacho siempre tiene encargos y herramientas.', 'La casita amarilla al sur es de Pompompurin; acaba de salir a explorar.'],
-      pescador: ['En los lagos puedes nadar y sumergirte un ratito para ver los peces.', 'Las galerías nuevas se abren al excavar la tierra; entra con cuidado y sigue la curva.'],
-      panadera: ['La plaza y sus callecitas conectan casi todo el pueblo.', 'Guarda espacio en la mochila: la tierra, la piedra y los cristales cuentan para la carga.']
+      jardinera: ['Las flores de la plaza se abren de a poco; me gusta verlas después de la lluvia.', 'Si subes por el sendero de espiral, verás el pueblo entre los pinos.', 'Cuando la cantimplora esté vacía, prueba el pozo de la Pradera del Mirador.', 'A {name} le encantan {favorite}; por eso cuida cada rincón verde.'],
+      cartero: ['Llevo cartas por todas las calles; el camino del oeste llega hasta Fuenteclara.', 'La casita amarilla del sur es de Pompompurin; a veces sale a recorrer la pradera.', 'Las farolas marcan la ruta de vuelta cuando cae la noche.', 'A {name} le encanta entregar noticias antes de que abra el mercado.'],
+      pescador: ['En las lagunas puedes nadar y bajar un momento para ver los peces.', 'El manantial de Fuenteclara tiene agua fresca para la cantimplora.', 'A veces los peces se acercan a la orilla cuando deja de llover.', 'A {name} le gusta esperar en silencio; los mejores reflejos aparecen al atardecer.'],
+      panadera: ['El pan de miel aguanta bien los viajes largos; deja espacio para una ración de agua.', 'La avenida de piedra conecta la plaza con dos pueblos pequeños.', 'Si te pierdes, abre Aventura: el mapa marca caminos, pozos y montañas.', 'A {name} le encanta el olor de la primera hornada.'],
+      apicultora: ['Las abejas vuelan entre los prados floridos de Fuenteclara.', 'El manantial de las Luciérnagas no se seca; puedes llenar agua allí.', 'Cuando llueve, las colmenas se quedan tranquilas bajo los árboles.', 'A {name} le encanta {favorite}; lo encuentra por toda esta pradera.'],
+      guardabosques: ['Los pinos más altos crecen al borde de las montañas del oeste.', 'Sube por el camino curvo, no por la pared: así llegas a la cueva sin perderte.', 'Vi huellas de lobo cerca de la sierra; mantén distancia si gruñen.', 'A {name} le gusta patrullar temprano, antes de que el valle despierte.']
     };
     const greeting = villager.activity === 'descansando'
-      ? ['Qué noche tan tranquila. Mañana seguimos con nuestras historias.', 'Estoy tomando un descanso antes de recorrer la aldea.']
+      ? ['Qué noche tan tranquila. Mañana seguimos con nuestras historias.', 'Estoy tomando un descanso antes de recorrer la aldea.', 'Las luces del camino ayudan a encontrar la casa cuando oscurece.']
       : weather.type === 'rain'
-        ? ['La lluvia deja el pasto con un olor buenísimo.', 'Me refugio un momento; los caminos brillan después de la lluvia.']
+        ? ['La lluvia deja el pasto con un olor buenísimo.', 'Me refugio un momento; los caminos brillan después de la lluvia.', 'Con esta lluvia las fuentes se llenan y las flores despiertan.']
         : hour < 12
-          ? ['¡Buenos días! La plaza ya empieza a despertar.', 'Qué linda mañana para descubrir una calle nueva.']
-          : ['La plaza está más animada cuando cae la tarde.', 'Hay mucho más por ver si sigues los caminos del pueblo.'];
-    const lines = [...greeting, ...(roleLines[villager.role] || ['Me gusta pasear por estas calles; cada rincón tiene una historia.', 'Pregunta a los vecinos: siempre saben dónde encontrar algo especial.'])];
-    const line = lines[Math.floor(worldTimeSeconds / 8 + villager.aiSeed) % lines.length];
+          ? ['¡Buenos días! La plaza ya empieza a despertar.', 'Qué linda mañana para descubrir una calle nueva.', 'La luz de la mañana hace brillar los tejados.']
+          : ['La plaza está más animada cuando cae la tarde.', 'Hay mucho más por ver si sigues los caminos del pueblo.', 'Al atardecer se ven las montañas color lavanda.'];
+    const lines = [...greeting, ...(roleLines[villager.role] || ['Me gusta pasear por estas calles; cada rincón tiene una historia.', 'Pregunta a los vecinos: siempre saben dónde encontrar algo especial.', 'A {name} le encanta {favorite}.'])];
+    let lineIndex = Math.floor(worldTimeSeconds / 5 + villager.aiSeed + villager.dialogueVisits * 3) % lines.length;
+    if (lineIndex === villager.lastDialogueIndex) lineIndex = (lineIndex + 1 + Math.abs(villager.aiSeed) % (lines.length - 1)) % lines.length;
+    villager.lastDialogueIndex = lineIndex;
+    villager.dialogueVisits += 1;
+    const line = lines[lineIndex].replaceAll('{name}', villager.name).replaceAll('{favorite}', villager.favorite);
     activeVillagerConversation = villager;
     showConversation({ speaker: `${villager.name} · ${villager.activity}`, text: line, actions: [
       { id: 'ask-village', label: 'Pedir un consejo' },
+      { id: 'ask-weather', label: 'Preguntar por el clima' },
       { id: 'close', label: 'Despedirse' }
     ] });
   }
@@ -2519,6 +2684,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
       onSound('ui');
       if (target.type === 'cave') openCave(target.cave);
       else if (target.type === 'mine') enterMine(target.site, target.progress);
+      else if (target.type === 'water-source') openWaterSource(target.source);
       else if (target.villager.role === 'comerciante') openMerchant(target.villager);
       else if (target.villager.role === 'vendedor-comida') openFoodVendor(target.villager);
       else openVillager(target.villager);
@@ -2553,6 +2719,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     if (actionId === 'close') {
       socialConversationOpen = false;
       activeVillagerConversation = null;
+      activeWaterSource = null;
       currentActionPrompt = '';
       updateActionPrompt();
       return true;
@@ -2560,12 +2727,39 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     if (actionId === 'ask-village' && activeVillagerConversation) {
       const villager = activeVillagerConversation;
       const advice = {
-        jardinera: 'Para llegar a las cimas, busca los senderos en espiral. Son anchos y puedes subir caminando.',
-        cartero: 'La casa amarilla de Pompompurin está al sur. Desde ahí, el camino lleva de vuelta a la plaza.',
-        pescador: 'Los lagos están al este, oeste y sur. Entra al agua y pulsa la acción para bucear.',
-        panadera: 'Excava en distintos puntos: primero sale tierra y después se abre una mina curva. Don Tacho vende palas, picos y mochila.'
+        jardinera: ['Para llegar a las cimas, busca los senderos en espiral; son anchos y se pueden subir caminando.', 'Los manantiales están junto a los pueblos. El agua ocupa espacio en la mochila, así que bebe cuando lo necesites.', 'Abre Aventura para ver las rutas entre la plaza, Fuenteclara y el Mirador.'],
+        cartero: ['La casa amarilla de Pompompurin está al sur; la avenida de piedra te trae de vuelta a la plaza.', 'Los dos pueblos nuevos están al final de los caminos del oeste y del este.', 'Busca las farolas al anochecer; señalan cruces y plazas.'],
+        pescador: ['Las lagunas están al este, oeste y sur. Entra al agua y pulsa la acción para bucear.', 'Puedes cargar agua en los pozos del pueblo; no hace falta gastar monedas.', 'Las minas de montaña tienen entradas con rieles y una galería curva por dentro.'],
+        panadera: ['Excava en distintos puntos: primero sale tierra y después se abre una mina curva. Don Tacho vende picos y mochila.', 'Una botella de agua y algo de comida hacen más llevadero el paseo largo.', 'El camino del este lleva a la Pradera del Mirador; allí hay un pozo y un buen sitio para descansar.'],
+        apicultora: ['El manantial está en medio de la plaza de Fuenteclara; toca “Llenar agua” cuando estés cerca.', 'Las flores silvestres crecen en los bordes del camino, lejos de las casas.', 'Si caminas al norte verás las montañas que rodean nuestro valle.'],
+        guardabosques: ['La senda de espiral sube por la montaña y pasa junto a cuevas y pinos.', 'Los lobos patrullan algunas cumbres; si te acercas mucho, aléjate después del gruñido.', 'La ruta de vuelta a la plaza sigue el camino de piedra hacia el oeste.']
       };
-      showConversation({ speaker: `${villager.name} · consejo`, text: advice[villager.role] || 'Sigue los caminos de piedra y mira el mapa de Aventura para localizar objetivos y entradas de mina.', actions: [{ id: 'close', label: 'Gracias' }] });
+      const lines = advice[villager.role] || ['Sigue los caminos de piedra y abre Aventura para localizar pozos, montañas y entradas de mina.', 'Pregunta a otra persona del pueblo; cada quien conoce un rincón distinto.'];
+      let adviceIndex = Math.floor(worldTimeSeconds / 11 + villager.aiSeed + villager.dialogueVisits) % lines.length;
+      if (adviceIndex === villager.lastAdviceIndex) adviceIndex = (adviceIndex + 1) % lines.length;
+      villager.lastAdviceIndex = adviceIndex;
+      showConversation({ speaker: `${villager.name} · consejo`, text: lines[adviceIndex], actions: [{ id: 'ask-village', label: 'Otro consejo' }, { id: 'close', label: 'Gracias' }] });
+      return true;
+    }
+    if (actionId === 'ask-weather' && activeVillagerConversation) {
+      const weatherLines = weather.type === 'rain'
+        ? ['Está lloviendo; los caminos resbalan un poco y las flores agradecen el agua.', 'La lluvia está pasando por el valle. Cerca de una casa se está más a gusto.']
+        : weather.type === 'tornado'
+          ? ['¡El viento del tornado viene del borde del pueblo! Quédate lejos de su remolino.', 'El cielo está inquieto por la sierra; espera a que el tornado se aleje antes de cruzar el prado.']
+          : ['El cielo está despejado; es buen momento para explorar los senderos.', 'Hoy la luz está bonita sobre los tejados y las montañas.'];
+      const line = weatherLines[Math.floor(worldTimeSeconds / 13 + activeVillagerConversation.aiSeed) % weatherLines.length];
+      showConversation({ speaker: `${activeVillagerConversation.name} · clima`, text: line, actions: [{ id: 'ask-village', label: 'Pedir un consejo' }, { id: 'close', label: 'Despedirse' }] });
+      return true;
+    }
+    if (actionId === 'fill-water' && activeWaterSource) {
+      if (inventory.water >= MAX_WATER_BOTTLES || getInventoryUsed() >= getCarryCapacity()) {
+        onStatus(inventory.water >= MAX_WATER_BOTTLES ? 'Ya llevas suficiente agua en la cantimplora.' : 'La mochila está llena; libera un espacio antes de llenar agua.');
+        openWaterSource(activeWaterSource);
+        return false;
+      }
+      inventory.water += 1;
+      onSound('key'); onStatus(`Llenaste una ración de agua en ${activeWaterSource.name}.`); notifyEconomy();
+      openWaterSource(activeWaterSource);
       return true;
     }
     if (actionId.startsWith('buy-food:')) {
@@ -2626,6 +2820,14 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     return true;
   }
 
+  function consumeWater() {
+    if (inventory.water <= 0) { onStatus('No llevas agua. Busca una fuente, manantial o pozo para llenar la cantimplora.'); return false; }
+    inventory.water -= 1;
+    onWaterDrunk({ amount: 42, name: 'agua de manantial' });
+    onSound('key'); onStatus('Bebiste agua fresca: recuperaste sed.'); notifyEconomy();
+    return true;
+  }
+
   function getMapBounds() {
     const bounds = { minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity };
     const include = (x, z, halfX = 0, halfZ = halfX, rotation = 0) => {
@@ -2670,6 +2872,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
         rotation: player.rotation.y
       },
       target,
+      settlements: settlements.map(settlement => ({ ...settlement })),
       roads: roadSegments.map(road => ({ ...road })),
       mountains: mountainMapPoints.map(mountain => ({ ...mountain })),
       trails: mountainTrails.map(trail => ({ points: trail.samples.map(point => ({ x: point.x, z: point.z })) })),
@@ -2873,6 +3076,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
   makeVillageHomes();
   makeSouthHamletHomes();
   makePompomHome();
+  makeOutlyingVillages();
   populateVillageLife();
   lakeZones.forEach(lake => makeLake(lake));
   makeFootRipplePool();
@@ -2891,6 +3095,9 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     [-175, 150], [-125, 185], [0, 198], [125, 185], [175, 150]
   ].forEach(([x, z], i) => {
     mountainPeaks.push({ x, z, radius: 17 + (i % 3) * 2, height: 35 + (i % 4) * 4, phase: i * 0.57 + 0.4, tint: i % 2 ? 0x818d91 : 0x7f8b91, snow: i % 3 !== 1 });
+  });
+  [[-255, -72], [-255, 34], [255, 18], [255, 112]].forEach(([x, z], index) => {
+    mountainPeaks.push({ x, z, radius: 16 + (index % 2) * 2, height: 31 + (index % 3) * 3, phase: index * 0.64, tint: index % 2 ? 0x7b8e87 : 0x81918a, snow: false });
   });
   makeMountainRange(mountainPeaks);
   makeMountainMines();
@@ -3086,16 +3293,17 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     const divingView = Boolean(activeLake && diving);
     waterMat.opacity = divingView ? 0.42 : 0.86;
     const targetCameraHeight = player.position.y + cameraHeight + (running && !mineMode ? 1.05 : 0) - (divingView ? 0.9 : 0);
+    const cameraTarget = new THREE.Vector3(focusX, player.position.y + (mineMode ? 0.3 : 0), focusZ);
     let desired;
     if (mineMode && activeMine?.tunnel) {
       const tangent = activeMine.tunnel.curve.getTangentAt(THREE.MathUtils.clamp(mineProgress / activeMine.tunnel.length, 0, 1));
       desired = new THREE.Vector3(focusX - tangent.x * 3.3, targetCameraHeight, focusZ - tangent.z * 3.3);
     } else desired = new THREE.Vector3(focusX + 10, targetCameraHeight, focusZ + 11);
-    const easedCamera = camera.position.clone().lerp(desired, 1 - Math.exp(-6.5 * dt));
-    // Conserva el brazo isométrico estable: recortarlo al tocar una casa baja
-    // llevaba la cámara casi al suelo y partía la escena en dos.
-    camera.position.copy(easedCamera);
-    camera.lookAt(focusX, player.position.y + (mineMode ? 0.3 : 0), focusZ);
+    const safeDesired = mineMode ? desired : resolveCameraBoom(cameraTarget, desired);
+    const easedCamera = camera.position.clone().lerp(safeDesired, 1 - Math.exp(-6.5 * dt));
+    const safeCamera = mineMode ? easedCamera : resolveCameraBoom(cameraTarget, easedCamera);
+    camera.position.copy(safeCamera);
+    camera.lookAt(cameraTarget);
     sun.position.set(player.position.x - 12, player.position.y + 20, player.position.z + 10);
     sun.target.position.copy(player.position);
     renderer.render(scene, camera);
@@ -3103,7 +3311,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
   animate();
 
   return {
-    move, dig, interact, talk, jump, setRunning, setInputPaused, reset, setMovementVector, getState, getMapState, restoreState, socialAction, consumeFood,
+    move, dig, interact, talk, jump, setRunning, setInputPaused, reset, setMovementVector, getState, getMapState, restoreState, socialAction, consumeFood, consumeWater,
     getEconomy: () => ({ coins, toolTier, inventory: { ...inventory }, quest: getQuestState() }),
     getEnvironment: () => ({ worldTimeSeconds, weather: { ...weather } })
   };

@@ -329,11 +329,14 @@ button.inventory-slot:active { transform: scale(.94); }
 .inventory-slot.has-apple .slot-icon { background: #a65f52; }
 .inventory-slot.has-bread .slot-icon { background: #b58b52; }
 .inventory-slot.has-pudding .slot-icon { background: #957c9c; }
+.inventory-slot.has-water .slot-icon { background: #568c9e; }
 .inventory-footer { color: #6b746f; font-size: .58rem; line-height: 1.2; }
 .inventory-footer > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .inventory-footer > span:last-child { flex: 0 0 auto; color: #8a6b3e; font-weight: 700; }
 .inventory-footer > span:last-child span { color: #526b68; font-weight: 600; }
 .legend-home { border: 2px solid #8b603e; background: #e8c775; }
+.legend-settlement { border: 1px dashed #6b8072; background: #b7a36f; }
+.legend-water { border: 1px solid #f8f2d9; background: #5798a2; box-shadow: 0 0 5px rgba(86, 157, 169, .6); }
 .legend-mine { border: 1px solid #f3e4c2; background: #394b50; }
 .legend-trail { width: 15px !important; height: 3px !important; border-radius: 2px !important; background: #71866b; }
 .mission-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; max-height: 250px; overflow: auto; scrollbar-color: rgba(88, 110, 99, .4) transparent; }

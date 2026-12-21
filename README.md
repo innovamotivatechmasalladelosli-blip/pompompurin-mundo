@@ -8,11 +8,11 @@ En **Settings → Pages**, selecciona **Deploy from a branch**, elige la rama `m
 
 ## Mundo y partida
 
-La aldea muestra la hora y el clima, con un ciclo completo de día y noche de ocho minutos que comienza a las 08:24; el clima también puede cambiar a lluvia o tornado. La comida permite recuperar hambre y, según el plato, algo de vida; los lobos de las montañas pueden herir al jugador. La sed sigue siendo un indicador visual. La lluvia y los tornados son eventos ambientales sin daño.
+La aldea muestra la hora y el clima, con un ciclo completo de día y noche de ocho minutos que comienza a las 08:24; el clima también puede cambiar a lluvia o tornado. La sed disminuye gradualmente y se recupera al beber agua. Llena raciones gratis en la fuente de la plaza, el manantial de Fuenteclara o el pozo de la Pradera del Mirador; el agua ocupa espacio en la mochila. La comida permite recuperar hambre y, según el plato, algo de vida; los lobos de las montañas pueden herir al jugador. La lluvia y los tornados son eventos ambientales sin daño.
 
-La exploración incluye carrera, salto, nado y buceo. La sierra ahora tiene 36 cumbres con senderos curvos escalables, pinos, cuevas y cinco entradas de mina montañesa con soportes de madera, rieles y vagoneta. También se puede abrir una galería excavando en distintos puntos. El mapa señala las minas, al vendedor de comida y a los animales. Hay colisiones con edificios, vehículos, árboles, montañas, elementos de la orilla y aldeanos; durante un salto alto se puede pasar por encima de los aldeanos.
+La exploración incluye carrera, salto, nado y buceo. La sierra tiene 40 cumbres con senderos curvos escalables, pinos, cuevas y cinco entradas de mina montañesa con soportes de madera, rieles y vagoneta. También se puede abrir una galería excavando en distintos puntos. Fuenteclara, al oeste, y la Pradera del Mirador, al este, amplían la aldea con calles conectadas, casas, faroles, flores, agua y vecinos propios; el mapa marca sus pueblos y fuentes. Hay colisiones con edificios, vehículos, árboles, montañas, elementos de la orilla y aldeanos; durante un salto alto se puede pasar por encima de los aldeanos. La cámara recorta su brazo al encontrar una estructura, sin volverla transparente.
 
-En **Cocina de Tita**, en el sector oeste del pueblo, se compran manzanas, pan de miel y pudín con las monedas ganadas en las misiones. Al tocar una casilla de comida del inventario, el personaje la consume y el HUD actualiza el hambre y, cuando corresponde, la vida. La comida ocupa espacio de mochila igual que los materiales.
+En **Cocina de Tita**, en el sector oeste del pueblo, se compran manzanas, pan de miel y pudín con las monedas ganadas en las misiones. Al tocar una casilla de comida del inventario, el personaje la consume y el HUD actualiza el hambre y, cuando corresponde, la vida. Toca la casilla azul de agua para beber y recuperar sed. Comida, agua y materiales ocupan espacio de mochila.
 
 ## Controles
 
@@ -20,7 +20,7 @@ En **Cocina de Tita**, en el sector oeste del pueblo, se compran manzanas, pan d
 - **Pantalla táctil:** arrastra el joystick para moverte; los botones **Correr** y **Saltar** se suman a **Escarbar/Bucear**. Correr permanece activa hasta volver a tocar el botón y se desactiva al entrar al agua.
 - **Teléfono:** la página pide usar el juego en horizontal.
 
-La partida se autoguarda en el almacenamiento local del navegador. En **Partida → Descargar copia** se obtiene un archivo JSON que puede recuperarse desde **Importar copia**. Las partidas v1 anteriores siguen siendo compatibles: los nuevos datos de comida y minas se inicializan con valores predeterminados cuando faltan. Si se borran los datos del sitio, también se elimina el autoguardado local; conserva el archivo JSON para restaurarlo después.
+La partida se autoguarda en el almacenamiento local del navegador. En **Partida → Descargar copia** se obtiene un archivo JSON que puede recuperarse desde **Importar copia**. Las partidas v1 anteriores siguen siendo compatibles: los nuevos datos de comida, agua y minas se inicializan con valores predeterminados cuando faltan. Si se borran los datos del sitio, también se elimina el autoguardado local; conserva el archivo JSON para restaurarlo después.
 
 ## Archivos
 

@@ -12,7 +12,8 @@ const inventoryOutputs = {
   crystal: document.querySelector('#inventory-crystal'),
   apple: document.querySelector('#inventory-apple'),
   bread: document.querySelector('#inventory-bread'),
-  pudding: document.querySelector('#inventory-pudding')
+  pudding: document.querySelector('#inventory-pudding'),
+  water: document.querySelector('#inventory-water')
 };
 const inventorySlots = document.querySelector('#inventory-slots');
 const inventoryUsed = document.querySelector('#inventory-used');
@@ -67,7 +68,8 @@ const adventureQuestOutputs = {
   coins: document.querySelector('#adventure-coins'),
   dirt: document.querySelector('#adventure-dirt'),
   stone: document.querySelector('#adventure-stone'),
-  crystal: document.querySelector('#adventure-crystal')
+  crystal: document.querySelector('#adventure-crystal'),
+  water: document.querySelector('#adventure-water')
 };
 const SAVE_KEY = 'pompompurin-world-save-v1';
 const DEFAULT_NEEDS = Object.freeze({ health: 100, hunger: 100, thirst: 100 });
@@ -75,6 +77,7 @@ const DEFAULT_NEEDS = Object.freeze({ health: 100, hunger: 100, thirst: 100 });
 let world = null;
 let needs = { ...DEFAULT_NEEDS };
 let autosaveInterval = 0;
+let thirstInterval = 0;
 let applyingSnapshot = false;
 let statusTimer = null;
 let introTimer = null;
@@ -131,8 +134,8 @@ function renderEconomy(state = {}) {
   if (inventorySlots) {
     const contents = [];
     for (const [key, label, icon, consumable] of [
-      ['dirt', 'Tierra', 'T', false], ['stone', 'Piedra', 'P', false], ['crystal', 'Cristal', 'C', false],
-      ['apple', 'Manzana silvestre', 'M', true], ['bread', 'Pan de miel', 'P', true], ['pudding', 'Pudín de vainilla', 'D', true]
+      ['dirt', 'Tierra', 'T', ''], ['stone', 'Piedra', 'P', ''], ['crystal', 'Cristal', 'C', ''],
+      ['apple', 'Manzana silvestre', 'M', 'food'], ['bread', 'Pan de miel', 'P', 'food'], ['pudding', 'Pudín de vainilla', 'D', 'food'], ['water', 'Agua', 'A', 'water']
     ]) {
       const count = Math.max(0, Math.floor(Number(state.inventory?.[key]) || 0));
       for (let index = 0; index < count; index += 1) contents.push({ key, label, icon, consumable });
@@ -143,7 +146,8 @@ function renderEconomy(state = {}) {
       const slot = document.createElement(item?.consumable ? 'button' : 'span');
       slot.className = `inventory-slot${item ? ` has-${item.key}` : ''}`;
       if (!item?.consumable) slot.setAttribute('role', 'img');
-      slot.setAttribute('aria-label', item ? `${item.label}${item.consumable ? ', tocar para comer' : ''}, espacio ${index + 1}` : `Espacio vacío ${index + 1}`);
+      const consumeVerb = item?.consumable === 'water' ? 'beber' : 'comer';
+      slot.setAttribute('aria-label', item ? `${item.label}${item.consumable ? `, tocar para ${consumeVerb}` : ''}, espacio ${index + 1}` : `Espacio vacío ${index + 1}`);
       if (item) {
         const icon = document.createElement('b');
         icon.className = 'slot-icon';
@@ -151,8 +155,8 @@ function renderEconomy(state = {}) {
         slot.append(icon);
         if (item.consumable) {
           slot.type = 'button';
-          slot.dataset.consumeFood = item.key;
-          slot.title = `Comer ${item.label}`;
+          if (item.consumable === 'water') { slot.dataset.consumeWater = 'true'; slot.title = `Beber ${item.label}`; }
+          else { slot.dataset.consumeFood = item.key; slot.title = `Comer ${item.label}`; }
         }
       }
       inventorySlots.append(slot);
@@ -170,6 +174,7 @@ function renderEconomy(state = {}) {
   if (adventureQuestOutputs.dirt) adventureQuestOutputs.dirt.textContent = String(Math.max(0, Math.floor(Number(state.inventory?.dirt) || 0)));
   if (adventureQuestOutputs.stone) adventureQuestOutputs.stone.textContent = String(Math.max(0, Math.floor(Number(state.inventory?.stone) || 0)));
   if (adventureQuestOutputs.crystal) adventureQuestOutputs.crystal.textContent = String(Math.max(0, Math.floor(Number(state.inventory?.crystal) || 0)));
+  if (adventureQuestOutputs.water) adventureQuestOutputs.water.textContent = String(Math.max(0, Math.floor(Number(state.inventory?.water) || 0)));
   if (missionList) {
     const statusLabels = { active: 'En curso', ready: 'Lista', complete: 'Completada', locked: 'Después' };
     missionList.replaceChildren();
@@ -352,6 +357,18 @@ function renderAdventureMap() {
       ctx.fillStyle = 'rgba(199, 131, 112, .22)'; ctx.beginPath(); ctx.arc(center.x, center.y, 4.5, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = '#c78370'; ctx.strokeStyle = '#fff1d2'; ctx.lineWidth = 1.2;
       ctx.beginPath(); ctx.arc(center.x, center.y, 2.3, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      return;
+    }
+    if (feature.kind === 'water-source') {
+      ctx.fillStyle = 'rgba(86, 157, 169, .22)'; ctx.beginPath(); ctx.arc(center.x, center.y, 5.2, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#5798a2'; ctx.strokeStyle = '#f8f2d9'; ctx.lineWidth = 1.1;
+      ctx.beginPath(); ctx.arc(center.x, center.y, 2.8, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#e1f2de'; ctx.beginPath(); ctx.arc(center.x, center.y, 0.9, 0, Math.PI * 2); ctx.fill();
+      return;
+    }
+    if (feature.kind === 'settlement') {
+      ctx.fillStyle = 'rgba(169, 150, 104, .22)'; ctx.beginPath(); ctx.arc(center.x, center.y, 7.5, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#6b8072'; ctx.lineWidth = 1.6; ctx.setLineDash([2, 2]); ctx.beginPath(); ctx.arc(center.x, center.y, 4.2, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
       return;
     }
     if (feature.kind === 'animal') {
@@ -754,6 +771,11 @@ function bootWorld() {
         renderNeeds();
         saveLocally();
       },
+      onWaterDrunk: ({ amount = 0 } = {}) => {
+        needs.thirst = Math.max(0, Math.min(100, needs.thirst + Math.max(0, Number(amount) || 0)));
+        renderNeeds();
+        saveLocally();
+      },
       onReady: () => {
         status.textContent = 'Explora la aldea y busca tres llaves';
         status.classList.add('visible');
@@ -770,6 +792,16 @@ function bootWorld() {
     if (!restoreLocalSave()) saveLocally();
     window.clearInterval(autosaveInterval);
     autosaveInterval = window.setInterval(saveLocally, 1000);
+    window.clearInterval(thirstInterval);
+    thirstInterval = window.setInterval(() => {
+      if (document.hidden || !world || world.getState()?.won) return;
+      const previous = needs.thirst;
+      needs.thirst = Math.max(0, needs.thirst - 1);
+      renderNeeds();
+      if (needs.thirst <= 0 && previous > 0) showStatus('Se agotó la sed. Busca una fuente o un manantial para llenar agua.');
+      else if (needs.thirst > 0 && Math.floor(previous / 25) > Math.floor(needs.thirst / 25)) showStatus(`La sed va bajando (${Math.round(needs.thirst)}%). Llena agua en una fuente.`);
+      saveLocally();
+    }, 8000);
   } catch (reason) {
     world = null;
     error.hidden = false;
@@ -875,10 +907,11 @@ adventureModal?.addEventListener('close', () => {
     soundKit.play('ui');
   });
   inventorySlots?.addEventListener('click', event => {
-    const foodSlot = event.target instanceof Element ? event.target.closest('[data-consume-food]') : null;
-    if (!foodSlot || !world?.consumeFood) return;
+    const target = event.target instanceof Element ? event.target.closest('[data-consume-food], [data-consume-water]') : null;
+    if (!target) return;
     soundKit.unlock();
-    world.consumeFood(foodSlot.dataset.consumeFood);
+    if (target.hasAttribute('data-consume-water')) world?.consumeWater?.();
+    else world?.consumeFood?.(target.dataset.consumeFood);
   });
   window.addEventListener('resize', updateOrientationLock, { passive: true });
 window.addEventListener('orientationchange', () => window.setTimeout(updateOrientationLock, 100), { passive: true });
