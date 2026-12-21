@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#172038">
   <title>La aldea nocturna de Pompompurin</title>
+  <link rel="icon" href="data:,">
   <link rel="stylesheet" href="./style.css">
   <script type="importmap">
     {
@@ -109,26 +110,27 @@
 	    </header>
 	    <div class="adventure-grid">
 	      <section class="adventure-map-card" aria-labelledby="map-heading">
-	        <div class="adventure-section-heading"><h3 id="map-heading">Mapa de la aldea</h3><span>N ↑</span></div>
-        <canvas id="adventure-map" width="480" height="480" role="img" aria-label="Mapa detallado con caminos, casas, pueblos, fuentes, comercios, comida, autos, faroles, vecinos, lobos, montañas, minas, lagos, cuevas y el destino de la misión"></canvas>
-        <div class="map-legend" aria-label="Símbolos del mapa">
-          <span><i class="legend-player"></i>Tú</span><span><i class="legend-destination"></i>Destino</span><span><i class="legend-home"></i>Casa de Pompompurin</span><span><i class="legend-settlement"></i>Pueblo</span><span><i class="legend-water"></i>Agua</span><span><i class="legend-house"></i>Casa</span><span><i class="legend-shop"></i>Comercio</span><span><i class="legend-food"></i>Comida</span><span><i class="legend-car"></i>Auto</span><span><i class="legend-bin"></i>Cesto</span><span><i class="legend-lamp"></i>Farol</span><span><i class="legend-person"></i>Vecino</span><span><i class="legend-animal"></i>Lobo</span><span><i class="legend-cave"></i>Cueva exterior</span><span><i class="legend-mine"></i>Mina/veta</span><span><i class="legend-resource"></i>Madera</span><span><i class="legend-trail"></i>Sendero de montaña</span><span><i class="legend-market"></i>Mercado</span>
+	        <div class="adventure-section-heading"><h3 id="map-heading">El valle de Pompompurin</h3><span>N ↑</span></div>
+	        <canvas id="adventure-map" width="480" height="480" role="img" aria-label="Ilustración del valle con Pompompurin y el destino de la misión vigente"></canvas>
+	        <div class="map-legend" aria-label="Símbolos del mapa">
+	          <span><i class="legend-player"></i>Pompompurin · tú</span><span><i class="legend-destination"></i>Destino vigente</span>
 	        </div>
 	      </section>
 	      <section class="adventure-quest-card" aria-live="polite" aria-labelledby="adventure-quest-title">
-	        <span class="quest-kicker">Misión activa</span>
+	        <span id="adventure-quest-status" class="quest-kicker">Misión disponible</span>
 	        <h3 id="adventure-quest-title">Manos a la tierra</h3>
-	        <p id="adventure-quest-description">Reúne tierra y habla con Don Tacho.</p>
+	        <p id="adventure-quest-description">Habla con Don Tacho y acepta el encargo para activar su destino en el mapa.</p>
 	        <div class="adventure-progress"><strong id="adventure-quest-progress">0 / 3</strong><span id="adventure-quest-reward">Premio · 8 monedas</span></div>
+	        <h4 class="mission-list-title">Encargos del pueblo</h4>
 	        <ol id="mission-list" class="mission-list" aria-label="Todas las misiones"></ol>
-	        <p class="adventure-location"><span>Destino</span><strong id="adventure-location">Zona de excavación</strong></p>
+	        <p class="adventure-location"><span>Destino actual</span><strong id="adventure-location">Sin destino · acepta un encargo</strong></p>
 	        <div class="adventure-bag" aria-label="Bolsa">
 	          <span>Monedas <b id="adventure-coins">0</b></span><span>Tierra <b id="adventure-dirt">0</b></span><span>Piedra <b id="adventure-stone">0</b></span><span>Cobre <b id="adventure-copper">0</b></span><span>Hierro <b id="adventure-iron">0</b></span><span>Carbón <b id="adventure-coal">0</b></span><span>Madera <b id="adventure-wood">0</b></span><span>Cristal <b id="adventure-crystal">0</b></span><span>Agua <b id="adventure-water">0</b></span>
 	        </div>
-	        <p class="adventure-hint">Las cuevas de las montañas guardan cristales; las galerías tienen vetas de cobre, hierro y carbón. Bruno forja picos y Lina mejora tu mochila.</p>
+	        <p class="adventure-hint">El mapa muestra un solo paso: acepta el encargo y sigue su marca. Las misiones futuras no aparecen como destinos.</p>
 	      </section>
 	    </div>
-	    <footer class="adventure-footer"><span id="map-status">Tu posición y el objetivo se actualizan mientras exploras.</span><button id="adventure-done" class="primary-button" type="button">Volver al pueblo</button></footer>
+	    <footer class="adventure-footer"><span id="map-status">Pompompurin está aquí · acepta una misión para activar su destino.</span><button id="adventure-done" class="primary-button" type="button">Volver al pueblo</button></footer>
 	  </div>
 	</dialog>
 	<div id="error" class="error-banner" role="alert" hidden>

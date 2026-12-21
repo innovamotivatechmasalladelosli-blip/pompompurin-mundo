@@ -205,6 +205,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
   let backpackOwned = false;
   const inventory = { dirt: 0, stone: 0, crystal: 0, copperOre: 0, ironOre: 0, coal: 0, wood: 0, apple: 0, bread: 0, pudding: 0, water: 0 };
   let questStage = 0;
+  let questAccepted = false;
   let currentActionPrompt = '';
   let socialConversationOpen = false;
   let activeVillagerConversation = null;
@@ -2194,33 +2195,67 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     return BASE_CARRY_CAPACITY + (backpackOwned ? BACKPACK_BONUS_CAPACITY : 0);
   }
 
+  function getQuestTarget(quest = quests[questStage], complete = false) {
+    if (!quest || !questAccepted) return null;
+    if (complete) return { x: merchantSpot.x, z: merchantSpot.z, label: 'Don Tacho · Mercado' };
+    if (quest.id === 'cave-light') {
+      if (toolTier < 1) return { x: merchantSpot.x, z: merchantSpot.z, label: 'Don Tacho · pala de madera' };
+      const needsCopper = inventory.copperOre < 3;
+      const needsCoal = inventory.coal < 1;
+      if (needsCopper || needsCoal) {
+        return { x: digZone.x, z: digZone.z, label: `Afloramiento · busca ${needsCopper ? 'cobre' : 'carbón'}` };
+      }
+      if (toolTier < 2) {
+        const smith = villagers.find(villager => villager.role === 'herrero');
+        return smith ? { x: smith.person.position.x, z: smith.person.position.z, label: 'Bruno · Herrería de Cobre' } : null;
+      }
+      const cave = caves.find(entry => !entry.resourceTaken);
+      return cave ? { x: cave.x, z: cave.z, label: `Cueva ${String(cave.index + 1).padStart(2, '0')}` } : null;
+    }
+    return { x: digZone.x, z: digZone.z, label: digZone.label };
+  }
+
+  function getQuestStep(quest = quests[questStage], complete = false) {
+    if (!quest) return 'Las misiones del pueblo están completas. Explora a tu ritmo.';
+    if (!questAccepted) return 'Habla con Don Tacho y acepta el encargo; entonces el mapa marcará el destino.';
+    if (complete) return `Regresa con Don Tacho para entregar ${quest.goal} ${quest.itemLabel} y cobrar el premio.`;
+    if (quest.id === 'cave-light') {
+      if (toolTier < 1) return 'Primero consigue una pala de madera: Don Tacho la vende por 4 monedas o Lina puede fabricarla.';
+      if (inventory.copperOre < 3 || inventory.coal < 1) return 'Sigue la marca al afloramiento, abre una galería y reúne 3 cobres y 1 carbón para Bruno.';
+      if (toolTier < 2) return 'Lleva el cobre y el carbón a Bruno para forjar el pico de cobre; después el mapa marcará una cueva.';
+      return 'Sigue la marca de la cueva, recoge 2 cristales y regresa con Don Tacho.';
+    }
+    return `Sigue la marca, reúne ${quest.goal} ${quest.itemLabel} y vuelve con Don Tacho.`;
+  }
+
   function getMissionStates() {
     return quests.map((definition, index) => {
       const current = Math.max(0, Number(inventory[definition.item]) || 0);
-      const complete = current >= definition.goal;
-      const status = index < questStage ? 'complete' : index === questStage ? (complete ? 'ready' : 'active') : 'locked';
-      const cave = definition.item === 'crystal' ? (caves.find(entry => !entry.resourceTaken) || caves[0]) : null;
+      const isCurrent = index === questStage;
+      const complete = isCurrent && questAccepted && current >= definition.goal;
+      const status = index < questStage ? 'complete' : index > questStage ? 'locked' : !questAccepted ? 'available' : complete ? 'ready' : 'active';
       return {
         id: definition.id, title: definition.title, description: `${definition.goal} ${definition.itemLabel}`,
         progress: index === questStage ? `${Math.min(current, definition.goal)} / ${definition.goal}` : index < questStage ? `${definition.goal} / ${definition.goal}` : `0 / ${definition.goal}`,
         reward: definition.reward, status,
-        target: definition.item === 'crystal' && cave
-          ? { x: cave.x, z: cave.z, label: `Cueva ${String(cave.index + 1).padStart(2, '0')}` }
-          : { x: digZone.x, z: digZone.z, label: digZone.label }
+        target: isCurrent ? getQuestTarget(definition, complete) : null
       };
     });
   }
 
   function getQuestState() {
     const quest = quests[questStage];
-    if (!quest) return { stage: questStage, total: quests.length, title: 'La plaza está en calma', description: 'Ya completaste las misiones del mercado. Sigue explorando.', progress: '4 / 4', current: 4, goal: 4, reward: 0, complete: true };
+    if (!quest) return { stage: questStage, total: quests.length, title: 'La plaza está en calma', description: 'Ya completaste las misiones del mercado. Sigue explorando.', step: getQuestStep(null), progress: '4 / 4', current: 4, goal: 4, reward: 0, accepted: false, complete: true, target: null };
     const current = inventory[quest.item] || 0;
-    const complete = current >= quest.goal;
+    const complete = questAccepted && current >= quest.goal;
+    const description = complete
+      ? `Lleva ${quest.goal} ${quest.itemLabel} a Don Tacho para cobrar.`
+      : `Reúne ${quest.goal} ${quest.itemLabel} para ayudar al pueblo.`;
     return {
       stage: questStage, total: quests.length, title: quest.title,
-      description: complete ? `Lleva ${quest.itemLabel} al comerciante para cobrar.` : `Reúne ${quest.goal} ${quest.itemLabel} y llévalos al comerciante.`,
+      description, step: getQuestStep(quest, complete), accepted: questAccepted,
       progress: `${Math.min(current, quest.goal)} / ${quest.goal}`, current: Math.min(current, quest.goal),
-      goal: quest.goal, reward: quest.reward, complete
+      goal: quest.goal, reward: quest.reward, complete, target: getQuestTarget(quest, complete)
     };
   }
 
@@ -2669,11 +2704,21 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
 
   function openMerchant(villager) {
     const quest = getQuestState();
-    const text = quest.complete
-      ? '¡Qué bien! Puedes entregar lo reunido y cobrar. Tengo una pala sencilla; para picos de mineral visita a Bruno y para una mochila, a Lina.'
-      : `${quest.title}: ${quest.description} Ahora llevas ${quest.progress}.`;
+    const hasQuest = quest.stage < quest.total;
+    const text = !hasQuest
+      ? '¡Has completado los encargos del pueblo! Sigue explorando y visita a Lina o Bruno para mejorar tu equipo.'
+      : !quest.accepted
+        ? `${quest.title}: ${quest.step}`
+        : quest.complete
+          ? '¡Qué bien! Ya reuniste lo necesario. Entrégamelo para cobrar; también tengo herramientas sencillas.'
+          : `${quest.title}: ${quest.step} Llevas ${quest.progress}.`;
+    const missionActions = !hasQuest ? [] : !quest.accepted
+      ? [{ id: 'accept-quest', label: `Aceptar misión · ${quest.title}`, primary: true }]
+      : quest.complete
+        ? [{ id: 'claim-quest', label: `Entregar misión · +${quest.reward} monedas`, primary: true }]
+        : [{ id: 'quest-progress', label: `Misión en curso · ${quest.progress}`, disabled: true }];
     const actions = [
-      { id: 'claim-quest', label: quest.complete ? `Entregar misión · +${quest.reward} monedas` : `Misión · ${quest.progress}`, disabled: !quest.complete, primary: true },
+      ...missionActions,
       ...tools.filter(tool => tool.id === 'wooden-spade' || toolTier >= tool.tier).map(tool => ({ id: `buy:${tool.id}`, label: toolTier >= tool.tier ? `${tool.name} · ya la tienes` : `Comprar ${tool.name} · ${tool.price} monedas`, disabled: toolTier >= tool.tier || coins < tool.price })),
       { id: 'close', label: 'Cerrar' }
     ];
@@ -2868,6 +2913,15 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
       updateActionPrompt();
       return true;
     }
+    if (actionId === 'accept-quest') {
+      const quest = quests[questStage];
+      if (!quest || questAccepted) return false;
+      questAccepted = true;
+      onSound('key'); onStatus(`Aceptaste «${quest.title}». Sigue la marca dorada en el mapa.`); notifyEconomy();
+      const merchant = villagers.find(villager => villager.role === 'comerciante');
+      if (merchant) openMerchant(merchant);
+      return true;
+    }
     if (actionId === 'ask-village' && activeVillagerConversation) {
       const villager = activeVillagerConversation;
       const advice = {
@@ -2962,8 +3016,8 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     }
     if (actionId === 'claim-quest') {
       const quest = quests[questStage];
-      if (!quest || (inventory[quest.item] || 0) < quest.goal) { onStatus('Todavía te falta material para completar esa misión.'); return false; }
-      inventory[quest.item] -= quest.goal; coins += quest.reward; questStage += 1;
+      if (!quest || !questAccepted || (inventory[quest.item] || 0) < quest.goal) { onStatus('Acepta la misión y reúne el material antes de entregarlo.'); return false; }
+      inventory[quest.item] -= quest.goal; coins += quest.reward; questStage += 1; questAccepted = false;
       onSound('key'); onStatus(`Misión completada: ganaste ${quest.reward} monedas.`); notifyEconomy();
       const merchant = villagers.find(v => v.role === 'comerciante'); if (merchant) openMerchant(merchant);
       return true;
@@ -3022,25 +3076,13 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
 
   function getMapState() {
     const quest = getQuestState();
-    const questDefinition = quests[questStage];
-    let target = null;
-    if (questDefinition) {
-      if (quest.complete) {
-        target = { x: merchantSpot.x, z: merchantSpot.z, label: 'Don Tacho · Mercado' };
-      } else if (questDefinition.item === 'crystal') {
-        const cave = caves.find(entry => !entry.resourceTaken);
-        if (cave) target = { x: cave.x, z: cave.z, label: `Cueva ${String(cave.index + 1).padStart(2, '0')}` };
-      } else {
-        target = { x: digZone.x, z: digZone.z, label: digZone.label };
-      }
-    }
     return {
       player: {
         x: player.position.x,
         z: player.position.z,
         rotation: player.rotation.y
       },
-      target,
+      target: quest.target,
       settlements: settlements.map(settlement => ({ ...settlement })),
       roads: roadSegments.map(road => ({ ...road })),
       mountains: mountainMapPoints.map(mountain => ({ ...mountain })),
@@ -3090,6 +3132,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
       backpackOwned,
       inventory: { ...inventory },
       questStage,
+      questAccepted,
       lanternOwned,
       woodPiles: woodPiles.map(pile => pile.remaining),
       mine: mineMode && activeMine ? { key: activeMine.key, progress: mineProgress, lateral: mineLateral } : null,
@@ -3124,6 +3167,8 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
       inventory[key] = Math.max(0, Math.min(9999, Math.floor(Number.isFinite(value) ? value : 0)));
     }
     questStage = Math.max(0, Math.min(quests.length, Math.floor(Number.isFinite(Number(state.questStage)) ? Number(state.questStage) : 0)));
+    questAccepted = Object.prototype.hasOwnProperty.call(state, 'questAccepted') ? Boolean(state.questAccepted) : questStage < quests.length;
+    if (questStage >= quests.length) questAccepted = false;
     clearMiningSites();
     if (Array.isArray(state.miningSites)) state.miningSites.slice(0, MAX_DIG_SITES).forEach(saved => {
       const sx = Number(saved?.x); const sz = Number(saved?.z);
@@ -3205,6 +3250,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     Object.keys(inventory).forEach(key => { inventory[key] = 0; });
     mountainMines.forEach(site => { site.phase = 'stone'; site.hits = 0; site.stoneYield = 0; });
     questStage = 0;
+    questAccepted = false;
     clearMiningSites(); caves.forEach(cave => { cave.resourceTaken = false; });
     lanternOwned = false; minerLamp.visible = false;
     woodPiles.forEach(pile => setWoodPileRemaining(pile, pile.total));

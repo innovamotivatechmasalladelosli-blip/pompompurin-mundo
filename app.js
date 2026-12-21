@@ -1,5 +1,6 @@
 import { initWorld } from './world.js';
 import { createSoundKit } from './audio.js';
+import { drawAdventureMap } from './adventure-map.js';
 
 const canvas = document.querySelector('#world');
 const progress = document.querySelector('#progress');
@@ -65,6 +66,7 @@ const adventureMap = document.querySelector('#adventure-map');
 const adventureLocation = document.querySelector('#adventure-location');
 const mapStatus = document.querySelector('#map-status');
 const adventureQuestOutputs = {
+  status: document.querySelector('#adventure-quest-status'),
   title: document.querySelector('#adventure-quest-title'),
   description: document.querySelector('#adventure-quest-description'),
   progress: document.querySelector('#adventure-quest-progress'),
@@ -173,8 +175,10 @@ function renderEconomy(state = {}) {
   }
   const quest = state.quest;
   if (!quest) return;
+  const missionStatus = quest.stage >= quest.total ? 'Encargos completos' : !quest.accepted ? 'Misión disponible' : quest.complete ? 'Lista para entregar' : 'Misión en curso';
+  if (adventureQuestOutputs.status) adventureQuestOutputs.status.textContent = missionStatus;
   if (adventureQuestOutputs.title) adventureQuestOutputs.title.textContent = quest.title || 'Encargo del pueblo';
-  if (adventureQuestOutputs.description) adventureQuestOutputs.description.textContent = quest.description || '';
+  if (adventureQuestOutputs.description) adventureQuestOutputs.description.textContent = quest.step || quest.description || '';
   if (adventureQuestOutputs.progress) adventureQuestOutputs.progress.textContent = quest.progress || '';
   if (adventureQuestOutputs.reward) adventureQuestOutputs.reward.textContent = quest.reward
     ? `${quest.complete ? 'Cobro' : 'Premio'} · ${quest.reward} monedas`
@@ -189,7 +193,7 @@ function renderEconomy(state = {}) {
   if (adventureQuestOutputs.wood) adventureQuestOutputs.wood.textContent = String(Math.max(0, Math.floor(Number(state.inventory?.wood) || 0)));
   if (adventureQuestOutputs.water) adventureQuestOutputs.water.textContent = String(Math.max(0, Math.floor(Number(state.inventory?.water) || 0)));
   if (missionList) {
-    const statusLabels = { active: 'En curso', ready: 'Lista', complete: 'Completada', locked: 'Después' };
+    const statusLabels = { available: 'Disponible', active: 'En curso', ready: 'Lista para entregar', complete: 'Entregada', locked: 'Después' };
     missionList.replaceChildren();
     (state.missions || []).forEach(mission => {
       const item = document.createElement('li');
@@ -200,7 +204,12 @@ function renderEconomy(state = {}) {
       const stateLabel = document.createElement('span'); stateLabel.textContent = statusLabels[mission.status] || 'Después';
       heading.append(title, stateLabel);
       const detail = document.createElement('p'); detail.textContent = `${mission.description || ''} · ${mission.progress || '0 / 0'}`;
-      const destination = document.createElement('small'); destination.textContent = `${mission.target?.label || 'Pueblo'} · premio ${mission.reward || 0} monedas`;
+      const destinationText = mission.status === 'available'
+        ? 'Habla con Don Tacho para aceptar y activar el destino.'
+        : mission.status === 'active' || mission.status === 'ready'
+          ? mission.target?.label || 'Este encargo no requiere un lugar específico.'
+          : mission.status === 'complete' ? 'Encargo entregado' : 'Se desbloquea al completar el anterior.';
+      const destination = document.createElement('small'); destination.textContent = `${destinationText} · premio ${mission.reward || 0} monedas`;
       item.append(heading, detail, destination);
       missionList.append(item);
     });
@@ -267,211 +276,7 @@ function updateEnvironment(state = {}) {
 
 function renderAdventureMap() {
   if (!adventureMap || !world?.getMapState) return;
-  const map = world.getMapState();
-  if (!map) return;
-  const rect = adventureMap.getBoundingClientRect();
-  const size = Math.max(180, Math.min(rect.width || 420, rect.height || rect.width || 420));
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  if (adventureMap.width !== Math.round(size * dpr) || adventureMap.height !== Math.round(size * dpr)) {
-    adventureMap.width = Math.round(size * dpr);
-    adventureMap.height = Math.round(size * dpr);
-  }
-  const ctx = adventureMap.getContext('2d');
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.clearRect(0, 0, size, size);
-  ctx.fillStyle = '#e8e0cc';
-  ctx.fillRect(0, 0, size, size);
-  const inset = 15;
-  const bounds = map.bounds || { minX: -190, maxX: 190, minZ: -190, maxZ: 190 };
-  const minX = Number(bounds.minX); const maxX = Number(bounds.maxX);
-  const minZ = Number(bounds.minZ); const maxZ = Number(bounds.maxZ);
-  const span = Math.max(1, maxX - minX, maxZ - minZ) * 1.025;
-  const scale = (size - inset * 2) / span;
-  const centerX = (minX + maxX) * 0.5; const centerZ = (minZ + maxZ) * 0.5;
-  const point = (x, z) => ({ x: size * 0.5 + (x - centerX) * scale, y: size * 0.5 + (z - centerZ) * scale });
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(inset, inset, size - inset * 2, size - inset * 2);
-  ctx.clip();
-  ctx.fillStyle = '#d7e0d2';
-  ctx.fillRect(inset, inset, size - inset * 2, size - inset * 2);
-  ctx.strokeStyle = 'rgba(78, 93, 89, .12)';
-  ctx.lineWidth = Math.max(0.7, size / 440);
-  for (let grid = Math.ceil(minX / 30) * 30; grid <= maxX; grid += 30) {
-    const vertical = point(grid, 0).x;
-    ctx.beginPath(); ctx.moveTo(vertical, inset); ctx.lineTo(vertical, size - inset); ctx.stroke();
-  }
-  for (let grid = Math.ceil(minZ / 30) * 30; grid <= maxZ; grid += 30) {
-    const horizontal = point(0, grid).y;
-    ctx.beginPath(); ctx.moveTo(inset, horizontal); ctx.lineTo(size - inset, horizontal); ctx.stroke();
-  }
-  (map.mountains || []).forEach((mountain, i) => {
-    const p = point(mountain.x, mountain.z);
-    const hillRadius = Math.max(7, (mountain.hillRadius || mountain.radius * 1.55) * scale);
-    ctx.fillStyle = i % 3 === 0 ? 'rgba(101, 117, 121, .11)' : 'rgba(124, 137, 138, .09)';
-    ctx.strokeStyle = 'rgba(91, 107, 111, .2)'; ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.ellipse(p.x, p.y, hillRadius, hillRadius * 0.82, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    const r = Math.max(5, mountain.radius * scale * 1.08);
-    ctx.fillStyle = i % 3 === 0 ? 'rgba(101, 117, 121, .32)' : 'rgba(124, 137, 138, .24)';
-    ctx.beginPath(); ctx.moveTo(p.x, p.y - r); ctx.lineTo(p.x + r * 0.82, p.y + r * 0.55); ctx.lineTo(p.x - r * 0.86, p.y + r * 0.55); ctx.closePath(); ctx.fill();
-    ctx.strokeStyle = 'rgba(248, 245, 227, .55)'; ctx.lineWidth = 1.2;
-    ctx.beginPath(); ctx.moveTo(p.x, p.y - r * 0.72); ctx.lineTo(p.x + r * 0.23, p.y - r * 0.1); ctx.lineTo(p.x - r * 0.12, p.y - r * 0.08); ctx.stroke();
-  });
-  (map.trails || []).forEach(trail => {
-    const points = trail.points || [];
-    if (points.length < 2) return;
-    ctx.beginPath();
-    points.forEach((entry, index) => {
-      const p = point(entry.x, entry.z);
-      if (index === 0) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y);
-    });
-    ctx.strokeStyle = 'rgba(71, 91, 77, .42)'; ctx.lineWidth = Math.max(1.4, 2.2 * scale); ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.stroke();
-    ctx.setLineDash([2.5, 2]); ctx.strokeStyle = 'rgba(247, 231, 190, .86)'; ctx.lineWidth = Math.max(0.9, 1.25 * scale); ctx.stroke(); ctx.setLineDash([]);
-  });
-  (map.lakes || []).forEach(lake => {
-    const p = point(lake.x, lake.z);
-    const rx = lake.rx * scale;
-    const rz = lake.rz * scale;
-    ctx.fillStyle = 'rgba(98, 163, 170, .64)';
-    ctx.strokeStyle = 'rgba(66, 127, 139, .7)'; ctx.lineWidth = 1.2;
-    ctx.beginPath(); ctx.ellipse(p.x, p.y, rx, rz, -0.12, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-  });
-  (map.roads || []).forEach(road => {
-    const a = point(road.x - road.width / 2, road.z - road.depth / 2);
-    const b = point(road.x + road.width / 2, road.z + road.depth / 2);
-    const left = Math.min(a.x, b.x);
-    const top = Math.min(a.y, b.y);
-    const width = Math.max(1, Math.abs(b.x - a.x));
-    const height = Math.max(1, Math.abs(b.y - a.y));
-    ctx.fillStyle = 'rgba(131, 120, 105, .78)';
-    ctx.fillRect(left, top, width, height);
-    ctx.strokeStyle = 'rgba(238, 222, 190, .86)'; ctx.lineWidth = 0.8;
-    ctx.strokeRect(left, top, width, height);
-  });
-  const plaza = point(0, -1);
-  ctx.fillStyle = '#b6a88d'; ctx.strokeStyle = '#f5edd9'; ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.arc(plaza.x, plaza.y, 15.4 * scale, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-  ctx.fillStyle = '#7f9b83'; ctx.beginPath(); ctx.arc(plaza.x, plaza.y, 3, 0, Math.PI * 2); ctx.fill();
-  (map.features || []).forEach(feature => {
-    const center = point(feature.x, feature.z);
-    const halfX = Math.max(0.22, Number(feature.halfX) || 0.3);
-    const halfZ = Math.max(0.22, Number(feature.halfZ) || 0.3);
-    const rotation = Number(feature.rotation) || 0;
-    const localPoint = (x, z) => point(
-      feature.x + x * Math.cos(rotation) + z * Math.sin(rotation),
-      feature.z - x * Math.sin(rotation) + z * Math.cos(rotation)
-    );
-    if (feature.kind === 'lamp') {
-      ctx.fillStyle = 'rgba(233, 189, 104, .2)'; ctx.beginPath(); ctx.arc(center.x, center.y, 3.7, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = '#e9bd68'; ctx.strokeStyle = '#fff2ca'; ctx.lineWidth = 0.8; ctx.beginPath(); ctx.arc(center.x, center.y, 1.7, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-      return;
-    }
-    if (feature.kind === 'food-vendor') {
-      ctx.fillStyle = 'rgba(199, 131, 112, .22)'; ctx.beginPath(); ctx.arc(center.x, center.y, 4.5, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = '#c78370'; ctx.strokeStyle = '#fff1d2'; ctx.lineWidth = 1.2;
-      ctx.beginPath(); ctx.arc(center.x, center.y, 2.3, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-      return;
-    }
-    if (feature.kind === 'water-source') {
-      ctx.fillStyle = 'rgba(86, 157, 169, .22)'; ctx.beginPath(); ctx.arc(center.x, center.y, 5.2, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = '#5798a2'; ctx.strokeStyle = '#f8f2d9'; ctx.lineWidth = 1.1;
-      ctx.beginPath(); ctx.arc(center.x, center.y, 2.8, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = '#e1f2de'; ctx.beginPath(); ctx.arc(center.x, center.y, 0.9, 0, Math.PI * 2); ctx.fill();
-      return;
-    }
-    if (feature.kind === 'settlement') {
-      ctx.fillStyle = 'rgba(169, 150, 104, .22)'; ctx.beginPath(); ctx.arc(center.x, center.y, 7.5, 0, Math.PI * 2); ctx.fill();
-      ctx.strokeStyle = '#6b8072'; ctx.lineWidth = 1.6; ctx.setLineDash([2, 2]); ctx.beginPath(); ctx.arc(center.x, center.y, 4.2, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
-      return;
-    }
-    if (feature.kind === 'animal') {
-      ctx.fillStyle = '#a45746'; ctx.strokeStyle = '#fff1d2'; ctx.lineWidth = 1;
-      ctx.beginPath(); ctx.moveTo(center.x, center.y - 3.3); ctx.lineTo(center.x + 3.2, center.y + 2.5); ctx.lineTo(center.x - 3.2, center.y + 2.5); ctx.closePath(); ctx.fill(); ctx.stroke();
-      return;
-    }
-    if (['mine', 'mine-exit', 'mountain-mine', 'mountain-mine-exit'].includes(feature.kind)) {
-      ctx.fillStyle = feature.kind.startsWith('mountain') ? '#4b6567' : '#394b50';
-      ctx.strokeStyle = '#f3e4c2'; ctx.lineWidth = 1.1;
-      ctx.beginPath(); ctx.arc(center.x, center.y, feature.kind.startsWith('mountain') ? 3.8 : 3.2, Math.PI, 0); ctx.lineTo(center.x + 3.3, center.y + 2.3); ctx.lineTo(center.x - 3.3, center.y + 2.3); ctx.closePath(); ctx.fill(); ctx.stroke();
-      return;
-    }
-    if (feature.kind === 'bin') {
-      const w = Math.max(3, halfX * scale * 1.45); const h = Math.max(3, halfZ * scale * 1.45);
-      ctx.fillStyle = '#58716b'; ctx.strokeStyle = '#f4ead2'; ctx.lineWidth = 0.7; ctx.fillRect(center.x - w / 2, center.y - h / 2, w, h); ctx.strokeRect(center.x - w / 2, center.y - h / 2, w, h);
-      return;
-    }
-    if (feature.kind === 'person') {
-      ctx.fillStyle = feature.color || '#8b8375'; ctx.strokeStyle = '#fff7dc'; ctx.lineWidth = 0.7; ctx.beginPath(); ctx.arc(center.x, center.y, 1.65, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-      return;
-    }
-    if (feature.kind === 'resource') {
-      ctx.fillStyle = feature.remaining ? '#8a6848' : 'rgba(120, 111, 96, .35)'; ctx.strokeStyle = '#f1e1c2'; ctx.lineWidth = 0.9;
-      ctx.fillRect(center.x - 2.3, center.y - 1.6, 4.6, 3.2); ctx.strokeRect(center.x - 2.3, center.y - 1.6, 4.6, 3.2);
-      return;
-    }
-    const corners = [[-halfX, -halfZ], [halfX, -halfZ], [halfX, halfZ], [-halfX, halfZ]].map(([x, z]) => localPoint(x, z));
-    ctx.beginPath(); ctx.moveTo(corners[0].x, corners[0].y); corners.slice(1).forEach(corner => ctx.lineTo(corner.x, corner.y)); ctx.closePath();
-    const isShop = feature.kind === 'shop';
-    const isCar = feature.kind === 'car';
-    const isHome = feature.kind === 'home';
-    ctx.fillStyle = isHome ? '#e8c775' : isShop ? '#d49a67' : isCar ? (feature.color || '#718a96') : (feature.color || '#b7a58c');
-    ctx.strokeStyle = isHome ? '#8b603e' : isShop ? '#805b40' : isCar ? '#435560' : '#62685e';
-    ctx.lineWidth = isHome || isShop ? 1.45 : 0.85; ctx.fill(); ctx.stroke();
-    if (isShop || isHome || feature.kind === 'house') {
-      const frontA = localPoint(-halfX * 0.72, halfZ * 0.72);
-      const frontB = localPoint(halfX * 0.72, halfZ * 0.72);
-      ctx.strokeStyle = isHome ? '#fff4ca' : isShop ? '#f2d58e' : 'rgba(255, 248, 226, .82)'; ctx.lineWidth = isShop || isHome ? 1.8 : 0.9;
-      ctx.beginPath(); ctx.moveTo(frontA.x, frontA.y); ctx.lineTo(frontB.x, frontB.y); ctx.stroke();
-      if (isHome) { ctx.fillStyle = '#fff5d4'; ctx.beginPath(); ctx.arc(center.x, center.y, 2.2, 0, Math.PI * 2); ctx.fill(); }
-    } else if (isCar) {
-      const glassA = localPoint(-halfX * 0.46, 0); const glassB = localPoint(halfX * 0.46, 0);
-      ctx.strokeStyle = 'rgba(225, 239, 231, .9)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(glassA.x, glassA.y); ctx.lineTo(glassB.x, glassB.y); ctx.stroke();
-    }
-  });
-  const market = point(map.merchant.x, map.merchant.z);
-  ctx.fillStyle = '#596c68'; ctx.fillRect(market.x - 4, market.y - 4, 8, 8);
-  ctx.fillStyle = '#f1c66f'; ctx.beginPath(); ctx.moveTo(market.x - 5, market.y - 4); ctx.lineTo(market.x, market.y - 8); ctx.lineTo(market.x + 5, market.y - 4); ctx.closePath(); ctx.fill();
-  (map.caves || []).forEach(cave => {
-    const p = point(cave.x, cave.z);
-    ctx.fillStyle = cave.resourceTaken ? 'rgba(103, 125, 119, .42)' : '#46858a';
-    ctx.beginPath(); ctx.arc(p.x, p.y, 3.1, Math.PI, 0); ctx.lineTo(p.x + 3.1, p.y + 2.2); ctx.lineTo(p.x - 3.1, p.y + 2.2); ctx.closePath(); ctx.fill();
-  });
-  (map.miningSites || []).forEach(site => {
-    const p = point(site.x, site.z);
-    const veinColors = { copperOre: '#c98952', ironOre: '#87939a', coal: '#3a4145' };
-    ctx.fillStyle = site.phase === 'depleted' ? 'rgba(74, 79, 78, .48)' : (veinColors[site.veinType] || '#394b50');
-    ctx.strokeStyle = '#f3e4c2'; ctx.lineWidth = 1.2;
-    ctx.beginPath(); ctx.arc(p.x, p.y, 3.4, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    const path = Array.isArray(site.tunnelPath) && site.tunnelPath.length > 1
-      ? site.tunnelPath.map(({ x, z }) => point(x, z))
-      : site.tunnelEnd ? [p, point(site.tunnelEnd.x, site.tunnelEnd.z)] : [];
-    if (path.length > 1) {
-      ctx.strokeStyle = 'rgba(63, 111, 105, .82)'; ctx.lineWidth = Math.max(1.2, 1.6 * scale); ctx.lineJoin = 'round'; ctx.lineCap = 'round';
-      ctx.beginPath(); ctx.moveTo(path[0].x, path[0].y);
-      path.slice(1).forEach(sample => ctx.lineTo(sample.x, sample.y));
-      ctx.stroke();
-      const end = path[path.length - 1];
-      ctx.fillStyle = '#e9cf94'; ctx.beginPath(); ctx.arc(end.x, end.y, 1.7, 0, Math.PI * 2); ctx.fill();
-    }
-  });
-  if (map.target) {
-    const destination = point(map.target.x, map.target.z);
-    const playerPoint = point(map.player.x, map.player.z);
-    ctx.save(); ctx.setLineDash([3, 5]); ctx.strokeStyle = 'rgba(205, 155, 73, .78)'; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(playerPoint.x, playerPoint.y); ctx.lineTo(destination.x, destination.y); ctx.stroke(); ctx.restore();
-    ctx.fillStyle = '#d39e49'; ctx.strokeStyle = '#fff7dc'; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(destination.x, destination.y - 7); ctx.lineTo(destination.x + 7, destination.y); ctx.lineTo(destination.x, destination.y + 7); ctx.lineTo(destination.x - 7, destination.y); ctx.closePath(); ctx.fill(); ctx.stroke();
-    if (adventureLocation) adventureLocation.textContent = map.target.label;
-  } else if (adventureLocation) adventureLocation.textContent = 'Explora a tu ritmo';
-  const playerPoint = point(map.player.x, map.player.z);
-  const heading = Number(map.player.rotation) || 0;
-  ctx.fillStyle = 'rgba(41, 55, 69, .18)'; ctx.beginPath(); ctx.arc(playerPoint.x, playerPoint.y, 8, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#fff7dc'; ctx.strokeStyle = '#d39e49'; ctx.lineWidth = 2.5;
-  ctx.beginPath(); ctx.arc(playerPoint.x, playerPoint.y, 5.2, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-  ctx.strokeStyle = '#263349'; ctx.lineWidth = 1.7; ctx.beginPath(); ctx.moveTo(playerPoint.x, playerPoint.y); ctx.lineTo(playerPoint.x + Math.sin(heading) * 10, playerPoint.y + Math.cos(heading) * 10); ctx.stroke();
-  ctx.restore();
-  ctx.strokeStyle = 'rgba(80, 91, 83, .4)'; ctx.lineWidth = 1; ctx.strokeRect(inset, inset, size - inset * 2, size - inset * 2);
-  if (mapStatus) mapStatus.textContent = `Tu posición: ${Math.round(map.player.x)}, ${Math.round(map.player.z)} · ${map.target ? `Destino: ${map.target.label}` : 'Sin misión pendiente'}`;
+  drawAdventureMap(adventureMap, world.getMapState(), adventureLocation, mapStatus);
 }
 
 function openAdventure() {
