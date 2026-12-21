@@ -156,7 +156,7 @@ h1 { color: #fff3d7; font-family: Georgia, "Times New Roman", serif; font-size: 
   .environment-line { gap: 6px; padding-bottom: 7px; }
   .need-row { margin-top: 6px; font-size: .61rem; }
   .save-menu-panel { right: 0; }
-  .guide-card { top: max(98px, calc(env(safe-area-inset-top) + 88px)); bottom: auto; width: min(235px, calc(100% - 32px)); padding: 11px 13px; }
+  .guide-card { top: max(136px, calc(env(safe-area-inset-top) + 122px)); bottom: auto; width: min(235px, calc(100% - 32px)); padding: 11px 13px; }
   .guide-title { font-size: .98rem; }
   .guide-card > p:not(.guide-title) { font-size: .7rem; }
   .touch-controls { right: max(13px, env(safe-area-inset-right)); bottom: max(12px, env(safe-area-inset-bottom)); left: max(13px, env(safe-area-inset-left)); justify-content: space-between; gap: 12px; }
@@ -315,6 +315,8 @@ html:not(.touch-layout) .touch-controls { display: none; }
 /* Inventario inferior en casillas discretas; las misiones viven dentro de Aventura. */
 .inventory-panel { position: absolute; z-index: 2; left: 50%; bottom: max(16px, env(safe-area-inset-bottom)); display: grid; gap: 6px; width: min(440px, calc(100% - 32px)); padding: 9px 11px; border: 1px solid rgba(243, 232, 202, .52); border-radius: 7px 15px 7px 15px; background: rgba(245, 239, 221, .86); box-shadow: 0 10px 28px rgba(5, 12, 29, .24); color: #344557; backdrop-filter: blur(10px); transform: translateX(-50%); }
 .inventory-heading, .inventory-footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; color: #53665f; font-size: .65rem; }
+.adventure-bag { display: flex; flex-wrap: wrap; gap: 4px; }
+.adventure-bag span { white-space: nowrap; }
 .inventory-heading { font-weight: 800; letter-spacing: .055em; text-transform: uppercase; }
 .inventory-heading > span { color: #7c766a; font-size: .62rem; font-weight: 700; letter-spacing: 0; text-transform: none; font-variant-numeric: tabular-nums; }
 .inventory-slots { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 4px; }
@@ -326,6 +328,10 @@ button.inventory-slot:active { transform: scale(.94); }
 .inventory-slot.has-dirt .slot-icon { background: #9a7957; }
 .inventory-slot.has-stone .slot-icon { background: #687b80; }
 .inventory-slot.has-crystal .slot-icon { background: #648f8d; }
+.inventory-slot.has-copperOre .slot-icon { background: #b97847; }
+.inventory-slot.has-ironOre .slot-icon { background: #65777c; }
+.inventory-slot.has-coal .slot-icon { background: #3d4448; }
+.inventory-slot.has-wood .slot-icon { background: #8a6848; }
 .inventory-slot.has-apple .slot-icon { background: #a65f52; }
 .inventory-slot.has-bread .slot-icon { background: #b58b52; }
 .inventory-slot.has-pudding .slot-icon { background: #957c9c; }
@@ -338,6 +344,7 @@ button.inventory-slot:active { transform: scale(.94); }
 .legend-settlement { border: 1px dashed #6b8072; background: #b7a36f; }
 .legend-water { border: 1px solid #f8f2d9; background: #5798a2; box-shadow: 0 0 5px rgba(86, 157, 169, .6); }
 .legend-mine { border: 1px solid #f3e4c2; background: #394b50; }
+.legend-resource { border: 1px solid #f3e4c2; border-radius: 2px !important; background: #8a6848; }
 .legend-trail { width: 15px !important; height: 3px !important; border-radius: 2px !important; background: #71866b; }
 .mission-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; max-height: 250px; overflow: auto; scrollbar-color: rgba(88, 110, 99, .4) transparent; }
 .mission-item { display: grid; gap: 3px; padding: 7px 9px; border: 1px solid rgba(73, 93, 94, .15); border-left: 3px solid #a9aaa0; border-radius: 4px 9px 5px 9px; background: rgba(255, 255, 255, .52); }

@@ -10,6 +10,10 @@ const inventoryOutputs = {
   dirt: document.querySelector('#inventory-dirt'),
   stone: document.querySelector('#inventory-stone'),
   crystal: document.querySelector('#inventory-crystal'),
+  copperOre: document.querySelector('#inventory-copper'),
+  ironOre: document.querySelector('#inventory-iron'),
+  coal: document.querySelector('#inventory-coal'),
+  wood: document.querySelector('#inventory-wood'),
   apple: document.querySelector('#inventory-apple'),
   bread: document.querySelector('#inventory-bread'),
   pudding: document.querySelector('#inventory-pudding'),
@@ -69,6 +73,10 @@ const adventureQuestOutputs = {
   dirt: document.querySelector('#adventure-dirt'),
   stone: document.querySelector('#adventure-stone'),
   crystal: document.querySelector('#adventure-crystal'),
+  copperOre: document.querySelector('#adventure-copper'),
+  ironOre: document.querySelector('#adventure-iron'),
+  coal: document.querySelector('#adventure-coal'),
+  wood: document.querySelector('#adventure-wood'),
   water: document.querySelector('#adventure-water')
 };
 const SAVE_KEY = 'pompompurin-world-save-v1';
@@ -130,11 +138,12 @@ function renderEconomy(state = {}) {
   const used = Math.max(0, Math.floor(Number(state.used) || 0));
   if (inventoryUsed) inventoryUsed.textContent = String(used);
   if (inventoryCapacity) inventoryCapacity.textContent = String(capacity);
-  if (backpackStatus) backpackStatus.textContent = state.backpackOwned ? 'Mochila ampliada' : 'Mochila básica · mejora con Don Tacho';
+  if (backpackStatus) backpackStatus.textContent = state.backpackOwned ? 'Mochila ampliada' : 'Mochila básica · mejora con Lina';
   if (inventorySlots) {
     const contents = [];
     for (const [key, label, icon, consumable] of [
-      ['dirt', 'Tierra', 'T', ''], ['stone', 'Piedra', 'P', ''], ['crystal', 'Cristal', 'C', ''],
+      ['dirt', 'Tierra', 'T', ''], ['stone', 'Piedra', 'P', ''], ['copperOre', 'Cobre', 'Cu', ''], ['ironOre', 'Hierro', 'Fe', ''],
+      ['coal', 'Carbón', 'Ca', ''], ['crystal', 'Cristal', 'Cr', ''], ['wood', 'Madera', 'Ma', ''],
       ['apple', 'Manzana silvestre', 'M', 'food'], ['bread', 'Pan de miel', 'P', 'food'], ['pudding', 'Pudín de vainilla', 'D', 'food'], ['water', 'Agua', 'A', 'water']
     ]) {
       const count = Math.max(0, Math.floor(Number(state.inventory?.[key]) || 0));
@@ -174,6 +183,10 @@ function renderEconomy(state = {}) {
   if (adventureQuestOutputs.dirt) adventureQuestOutputs.dirt.textContent = String(Math.max(0, Math.floor(Number(state.inventory?.dirt) || 0)));
   if (adventureQuestOutputs.stone) adventureQuestOutputs.stone.textContent = String(Math.max(0, Math.floor(Number(state.inventory?.stone) || 0)));
   if (adventureQuestOutputs.crystal) adventureQuestOutputs.crystal.textContent = String(Math.max(0, Math.floor(Number(state.inventory?.crystal) || 0)));
+  if (adventureQuestOutputs.copperOre) adventureQuestOutputs.copperOre.textContent = String(Math.max(0, Math.floor(Number(state.inventory?.copperOre) || 0)));
+  if (adventureQuestOutputs.ironOre) adventureQuestOutputs.ironOre.textContent = String(Math.max(0, Math.floor(Number(state.inventory?.ironOre) || 0)));
+  if (adventureQuestOutputs.coal) adventureQuestOutputs.coal.textContent = String(Math.max(0, Math.floor(Number(state.inventory?.coal) || 0)));
+  if (adventureQuestOutputs.wood) adventureQuestOutputs.wood.textContent = String(Math.max(0, Math.floor(Number(state.inventory?.wood) || 0)));
   if (adventureQuestOutputs.water) adventureQuestOutputs.water.textContent = String(Math.max(0, Math.floor(Number(state.inventory?.water) || 0)));
   if (missionList) {
     const statusLabels = { active: 'En curso', ready: 'Lista', complete: 'Completada', locked: 'Después' };
@@ -391,6 +404,11 @@ function renderAdventureMap() {
       ctx.fillStyle = feature.color || '#8b8375'; ctx.strokeStyle = '#fff7dc'; ctx.lineWidth = 0.7; ctx.beginPath(); ctx.arc(center.x, center.y, 1.65, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
       return;
     }
+    if (feature.kind === 'resource') {
+      ctx.fillStyle = feature.remaining ? '#8a6848' : 'rgba(120, 111, 96, .35)'; ctx.strokeStyle = '#f1e1c2'; ctx.lineWidth = 0.9;
+      ctx.fillRect(center.x - 2.3, center.y - 1.6, 4.6, 3.2); ctx.strokeRect(center.x - 2.3, center.y - 1.6, 4.6, 3.2);
+      return;
+    }
     const corners = [[-halfX, -halfZ], [halfX, -halfZ], [halfX, halfZ], [-halfX, halfZ]].map(([x, z]) => localPoint(x, z));
     ctx.beginPath(); ctx.moveTo(corners[0].x, corners[0].y); corners.slice(1).forEach(corner => ctx.lineTo(corner.x, corner.y)); ctx.closePath();
     const isShop = feature.kind === 'shop';
@@ -420,7 +438,8 @@ function renderAdventureMap() {
   });
   (map.miningSites || []).forEach(site => {
     const p = point(site.x, site.z);
-    ctx.fillStyle = site.phase === 'depleted' ? 'rgba(74, 79, 78, .48)' : '#394b50';
+    const veinColors = { copperOre: '#c98952', ironOre: '#87939a', coal: '#3a4145' };
+    ctx.fillStyle = site.phase === 'depleted' ? 'rgba(74, 79, 78, .48)' : (veinColors[site.veinType] || '#394b50');
     ctx.strokeStyle = '#f3e4c2'; ctx.lineWidth = 1.2;
     ctx.beginPath(); ctx.arc(p.x, p.y, 3.4, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     const path = Array.isArray(site.tunnelPath) && site.tunnelPath.length > 1
