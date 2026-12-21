@@ -24,6 +24,7 @@ const inventorySlots = document.querySelector('#inventory-slots');
 const inventoryUsed = document.querySelector('#inventory-used');
 const inventoryCapacity = document.querySelector('#inventory-capacity');
 const backpackStatus = document.querySelector('#backpack-status');
+const equipmentStatus = document.querySelector('#equipment-status');
 const missionList = document.querySelector('#mission-list');
 const socialPanel = document.querySelector('#social-panel');
 const socialSpeaker = document.querySelector('#social-speaker');
@@ -35,8 +36,11 @@ const retry = document.querySelector('#retry');
 const digButton = document.querySelector('#dig-button');
 const runButton = document.querySelector('#run-button');
 const jumpButton = document.querySelector('#jump-button');
+const attackButton = document.querySelector('#attack-button');
 const modal = document.querySelector('#win-modal');
 const closeWin = document.querySelector('#close-win');
+const deathModal = document.querySelector('#death-modal');
+const respawnButton = document.querySelector('#respawn-button');
 const resetButton = document.querySelector('#reset-button');
 const soundToggle = document.querySelector('#sound-toggle');
 const soundIcon = document.querySelector('#sound-icon');
@@ -88,6 +92,7 @@ let world = null;
 let needs = { ...DEFAULT_NEEDS };
 let autosaveInterval = 0;
 let thirstInterval = 0;
+let deathState = false;
 let applyingSnapshot = false;
 let statusTimer = null;
 let introTimer = null;
@@ -141,6 +146,11 @@ function renderEconomy(state = {}) {
   if (inventoryUsed) inventoryUsed.textContent = String(used);
   if (inventoryCapacity) inventoryCapacity.textContent = String(capacity);
   if (backpackStatus) backpackStatus.textContent = state.backpackOwned ? 'Mochila ampliada' : 'Mochila básica · mejora con Lina';
+  if (equipmentStatus) {
+    const weapon = Number(state.weaponTier) >= 2 ? 'Lanza de hierro' : Number(state.weaponTier) >= 1 ? 'Lanza de madera' : 'Sin arma';
+    const accessory = Number(state.accessoryTier) >= 2 ? 'Amuleto protector' : Number(state.accessoryTier) >= 1 ? 'Botas ligeras' : 'Sin accesorio';
+    equipmentStatus.textContent = `${weapon} · ${accessory} · Casa nivel ${Math.max(1, Math.min(3, Math.floor(Number(state.homeLevel) || 0) + 1))}`;
+  }
   if (inventorySlots) {
     const contents = [];
     for (const [key, label, icon, consumable] of [
@@ -420,6 +430,12 @@ function jump() {
   if (!world.jump() && world.getState().swimming) showStatus('Para saltar, primero sal del agua.');
 }
 
+function attack() {
+  if (!world || deathState) return;
+  soundKit.unlock();
+  world.attack?.();
+}
+
 function updateWaterControls(state = {}) {
   const label = digButton?.querySelector('.action-label');
   const swimming = Boolean(state.swimming);
@@ -557,6 +573,7 @@ function dig() {
 }
 
 function openVictory() {
+  if (deathState) return;
   stopAllMovement();
   if (typeof modal.showModal === 'function') modal.showModal();
   else modal.setAttribute('open', '');
@@ -565,6 +582,54 @@ function openVictory() {
 function closeVictory() {
   if (typeof modal.close === 'function') modal.close();
   else modal.removeAttribute('open');
+}
+
+function openDeath() {
+  if (deathState) return;
+  deathState = true;
+  stopAllMovement();
+  world?.setInputPaused?.(true);
+  if (socialPanel) socialPanel.hidden = true;
+  if (typeof deathModal?.showModal === 'function') deathModal.showModal();
+  else deathModal?.setAttribute('open', '');
+  respawnButton?.focus();
+}
+
+function closeDeath() {
+  if (typeof deathModal?.close === 'function' && deathModal.open) deathModal.close();
+  else deathModal?.removeAttribute('open');
+}
+
+function applyDamage(amount, source = 'Un animal') {
+  if (deathState) return;
+  const damage = Math.max(0, Number(amount) || 0);
+  if (!damage) return;
+  needs.health = Math.max(0, Math.min(100, needs.health - damage));
+  renderNeeds();
+  showStatus(`${source} te lastimó: −${Math.round(damage)} de vida.`, true);
+  saveLocally();
+  if (needs.health <= 0) openDeath();
+}
+
+function respawnAtHome() {
+  if (!world?.getState || !world?.restoreState) return;
+  const savedWorld = world.getState();
+  const respawnState = { ...savedWorld, x: -20, z: 114.1, rotation: 0, mine: null, homeMode: false, diving: false };
+  applyingSnapshot = true;
+  let restored = false;
+  try { restored = world.restoreState(respawnState); }
+  finally { applyingSnapshot = false; }
+  if (!restored) {
+    showStatus('No se pudo volver a casa. Inténtalo de nuevo.', true);
+    return;
+  }
+  needs = { ...DEFAULT_NEEDS };
+  deathState = false;
+  closeDeath();
+  world.setInputPaused?.(false);
+  renderNeeds();
+  saveLocally();
+  showStatus('Volviste a casa. La aventura continúa.', true);
 }
 
 function bootWorld() {
@@ -583,11 +648,7 @@ function bootWorld() {
       onSocial: renderSocial,
       onPrompt: updateInteractionPrompt,
       onDamage: ({ amount = 0, source = 'Un animal' } = {}) => {
-        const damage = Math.max(0, Number(amount) || 0);
-        needs.health = Math.max(0, Math.min(100, needs.health - damage));
-        renderNeeds();
-        showStatus(`${source} te lastimó: −${Math.round(damage)} de vida.`, true);
-        saveLocally();
+        applyDamage(amount, source);
       },
       onFoodEaten: ({ hunger = 0, health = 0 } = {}) => {
         needs.hunger = Math.max(0, Math.min(100, needs.hunger + Math.max(0, Number(hunger) || 0)));
@@ -614,16 +675,21 @@ function bootWorld() {
     window.pompompurin = world;
     renderNeeds();
     if (!restoreLocalSave()) saveLocally();
+    if (needs.health <= 0) openDeath();
     window.clearInterval(autosaveInterval);
     autosaveInterval = window.setInterval(saveLocally, 1000);
     window.clearInterval(thirstInterval);
     thirstInterval = window.setInterval(() => {
-      if (document.hidden || !world || world.getState()?.won) return;
-      const previous = needs.thirst;
+      if (document.hidden || !world || world.getState()?.won || deathState) return;
+      const previousHunger = needs.hunger;
+      const previousThirst = needs.thirst;
+      needs.hunger = Math.max(0, needs.hunger - 1);
       needs.thirst = Math.max(0, needs.thirst - 1);
       renderNeeds();
-      if (needs.thirst <= 0 && previous > 0) showStatus('Se agotó la sed. Busca una fuente o un manantial para llenar agua.');
-      else if (needs.thirst > 0 && Math.floor(previous / 25) > Math.floor(needs.thirst / 25)) showStatus(`La sed va bajando (${Math.round(needs.thirst)}%). Llena agua en una fuente.`);
+      if (needs.hunger <= 0 && previousHunger > 0) showStatus('Se agotó el hambre. Come algo para recuperar fuerzas.');
+      else if (needs.thirst <= 0 && previousThirst > 0) showStatus('Se agotó la sed. Busca una fuente o un manantial para llenar agua.');
+      else if (needs.hunger > 0 && Math.floor(previousHunger / 25) > Math.floor(needs.hunger / 25)) showStatus(`El hambre va bajando (${Math.round(needs.hunger)}%). Come algo para recuperar fuerzas.`);
+      if (needs.hunger <= 0 || needs.thirst <= 0) applyDamage(5, 'El hambre y la sed');
       saveLocally();
     }, 8000);
   } catch (reason) {
@@ -744,6 +810,7 @@ hoverNoneQuery.addEventListener?.('change', updateOrientationLock);
 digButton.addEventListener('click', dig);
 runButton?.addEventListener('click', toggleRun);
 jumpButton?.addEventListener('click', jump);
+attackButton?.addEventListener('click', attack);
 exportSaveButton?.addEventListener('click', downloadSnapshot);
 importSaveButton?.addEventListener('click', () => importSaveFile?.click());
 importSaveFile?.addEventListener('change', importSelectedSave);
@@ -774,6 +841,8 @@ modal.addEventListener('click', event => {
   if (event.target === modal) closeAndRestart();
 });
 resetButton.addEventListener('click', closeAndRestart);
+respawnButton?.addEventListener('click', respawnAtHome);
+deathModal?.addEventListener('cancel', event => event.preventDefault());
 socialPanel?.addEventListener('click', event => {
   const button = event.target.closest('[data-social-action]');
   if (!button || button.disabled) return;
@@ -786,8 +855,13 @@ socialPanel?.addEventListener('click', event => {
     return;
   }
   world?.socialAction?.(actionId);
+  if (actionId === 'enter-home' || actionId.startsWith('enter-cave:')) socialPanel.hidden = true;
 });
 document.addEventListener('keydown', event => {
+  if (!event.repeat && (event.key === 'f' || event.key === 'F')) {
+    event.preventDefault();
+    attack();
+  }
   if (event.key === 'Escape' && socialPanel && !socialPanel.hidden) {
     world?.socialAction?.('close');
     socialPanel.hidden = true;

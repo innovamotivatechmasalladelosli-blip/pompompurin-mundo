@@ -149,6 +149,75 @@ function drawDestination(ctx, destination, playerPoint, label, size, inset) {
   ctx.restore();
 }
 
+function featureMarkerKind(feature) {
+  const kind = String(feature?.kind || '').toLowerCase();
+  if (kind === 'shop' || kind === 'food-vendor' || kind === 'store' || kind.includes('shop')) return 'store';
+  if (kind === 'home' || kind === 'house' || kind === 'settlement') return 'home';
+  if (kind === 'water-source' || kind === 'water' || kind === 'service' || kind === 'services') return 'water';
+  if (kind === 'mountain-mine' || kind === 'mountain_mine') return 'mountain-mine';
+  if (kind === 'mine' || kind === 'mining-site' || kind === 'mining_site') return 'mine';
+  if (kind === 'cave') return 'cave';
+  if (kind.includes('quest') || kind.includes('mission')) return 'quest';
+  return null;
+}
+
+function drawMapFeature(ctx, feature, kind, size) {
+  const x = Number(feature.x); const y = Number(feature.z);
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+  const radius = size < 280 ? 3.8 : 4.6;
+  const colors = {
+    store: '#bd7558', home: '#8f7863', water: '#4e9da5', mine: '#657b78',
+    'mountain-mine': '#566b80', cave: '#55566f', quest: '#b66e38'
+  };
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.fillStyle = 'rgba(63, 70, 58, .18)';
+  ctx.beginPath(); ctx.ellipse(0, radius * .72, radius * .95, radius * .38, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = colors[kind];
+  ctx.strokeStyle = '#fff6df'; ctx.lineWidth = 1.25;
+  if (kind === 'home') {
+    ctx.beginPath(); ctx.moveTo(-radius, 0); ctx.lineTo(0, -radius * .95); ctx.lineTo(radius, 0); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#f3dfb1'; ctx.fillRect(-radius * .58, 0, radius * 1.16, radius * .72);
+  } else if (kind === 'store') {
+    roundedRect(ctx, -radius, -radius * .52, radius * 2, radius * 1.38, 1.5); ctx.fill(); ctx.stroke();
+    ctx.strokeStyle = '#f7dfad'; ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.moveTo(-radius * .82, -radius * .48); ctx.lineTo(radius * .82, -radius * .48); ctx.moveTo(-radius * .45, -radius * .48); ctx.lineTo(-radius * .45, radius * .08); ctx.moveTo(0, -radius * .48); ctx.lineTo(0, radius * .08); ctx.moveTo(radius * .45, -radius * .48); ctx.lineTo(radius * .45, radius * .08); ctx.stroke();
+  } else if (kind === 'water') {
+    ctx.beginPath(); ctx.arc(0, 0, radius, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.strokeStyle = '#e6f5df'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(-radius * .65, 0); ctx.quadraticCurveTo(-radius * .3, -radius * .45, 0, 0); ctx.quadraticCurveTo(radius * .3, radius * .45, radius * .65, 0); ctx.stroke();
+  } else if (kind === 'mountain-mine') {
+    ctx.beginPath(); ctx.moveTo(-radius * 1.15, radius * .65); ctx.lineTo(-radius * .28, -radius * .9); ctx.lineTo(radius * .08, -.05); ctx.lineTo(radius * .46, -radius * .58); ctx.lineTo(radius * 1.15, radius * .65); ctx.closePath(); ctx.fill(); ctx.stroke();
+  } else if (kind === 'mine') {
+    ctx.rotate(Math.PI / 4); ctx.fillRect(-radius * .7, -radius * .7, radius * 1.4, radius * 1.4); ctx.strokeRect(-radius * .7, -radius * .7, radius * 1.4, radius * 1.4);
+    ctx.fillStyle = '#e8d5ab'; ctx.beginPath(); ctx.arc(0, 0, radius * .32, 0, Math.PI * 2); ctx.fill();
+  } else if (kind === 'cave') {
+    ctx.beginPath(); ctx.arc(0, radius * .22, radius * .9, Math.PI, 0); ctx.lineTo(radius * .9, radius * .72); ctx.lineTo(-radius * .9, radius * .72); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#efe2c4'; ctx.beginPath(); ctx.arc(0, radius * .25, radius * .38, Math.PI, 0); ctx.lineTo(radius * .38, radius * .72); ctx.lineTo(-radius * .38, radius * .72); ctx.closePath(); ctx.fill();
+  } else {
+    ctx.beginPath();
+    for (let i = 0; i < 10; i += 1) { const angle = -Math.PI / 2 + i * Math.PI / 5; const r = i % 2 ? radius * .42 : radius; const px = Math.cos(angle) * r; const py = Math.sin(angle) * r; if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py); }
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawFeatureLegend(ctx, size, inset) {
+  if (size < 300) return;
+  const entries = [['store', 'Tienda'], ['home', 'Casa'], ['water', 'Agua'], ['mine', 'Mina'], ['cave', 'Cueva'], ['quest', 'Encargo']];
+  const columns = 3; const cellWidth = 58; const cellHeight = 17;
+  const width = columns * cellWidth + 10; const height = cellHeight * 2 + 8;
+  const x = inset + 5; const y = size - inset - height - 5;
+  roundedRect(ctx, x, y, width, height, 6); ctx.fillStyle = 'rgba(255, 249, 231, .88)'; ctx.fill();
+  ctx.strokeStyle = 'rgba(138, 112, 64, .24)'; ctx.lineWidth = .7; ctx.stroke();
+  ctx.font = '600 8px system-ui, sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  entries.forEach(([kind, label], index) => {
+    const cellX = x + 6 + (index % columns) * cellWidth; const cellY = y + 5 + Math.floor(index / columns) * cellHeight;
+    drawMapFeature(ctx, { x: cellX + 4, z: cellY + 3 }, kind, size < 360 ? 220 : 300);
+    ctx.fillStyle = '#5b4b38'; ctx.fillText(label, cellX + 11, cellY + 3);
+  });
+}
+
 export function drawAdventureMap(canvas, map, adventureLocation, mapStatus) {
   if (!canvas || !map?.player) return;
   const rect = canvas.getBoundingClientRect();
@@ -302,6 +371,20 @@ export function drawAdventureMap(canvas, map, adventureLocation, mapStatus) {
   };
   paintVillage(0, -1, 0, 6);
   (map.settlements || []).forEach((settlement, index) => paintVillage(settlement.x, settlement.z, index + 1, 4));
+
+  const featureKinds = new Map();
+  (map.features || []).forEach(feature => {
+    const kind = featureMarkerKind(feature);
+    if (!kind) return;
+    const markerPoint = point(Number(feature.x), Number(feature.z));
+    if (!Number.isFinite(markerPoint.x) || !Number.isFinite(markerPoint.y)) return;
+    featureKinds.set(feature, kind);
+  });
+  featureKinds.forEach((kind, feature) => {
+    const markerPoint = point(Number(feature.x), Number(feature.z));
+    drawMapFeature(ctx, { x: markerPoint.x, z: markerPoint.y }, kind, size);
+  });
+  drawFeatureLegend(ctx, size, inset);
 
   const playerPoint = point(map.player.x, map.player.z);
   if (map.target) {

@@ -156,14 +156,25 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
   const miningSites = new Map();
   const woodPiles = [];
   const mineralItems = ['copperOre', 'coal', 'ironOre'];
-  const mineralNames = { copperOre: 'mineral de cobre', coal: 'carbón', ironOre: 'mineral de hierro' };
+  const mineralNames = { copperOre: 'mineral de cobre', coal: 'carbón', ironOre: 'mineral de hierro', crystal: 'cristal' };
   const mineInteriorLayer = new THREE.Group();
   mineInteriorLayer.visible = false;
   scene.add(mineInteriorLayer);
+  const homeInterior = new THREE.Group();
+  homeInterior.visible = false;
+  scene.add(homeInterior);
+  const homeFurniture = new THREE.Group();
+  homeInterior.add(homeFurniture);
   let activeMine = null;
   let mineMode = false;
+  let homeMode = false;
   let mineProgress = 0;
   let mineLateral = 0;
+  let weaponTier = 0;
+  let accessoryTier = 0;
+  let homeLevel = 0;
+  let attackCooldown = 0;
+  const homeDoor = { x: -20, z: 112.1 };
   const originalBackground = scene.background.clone();
   const originalFogColor = scene.fog.color.clone();
   const originalFogNear = scene.fog.near;
@@ -499,6 +510,12 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
   }
 
   function movePlayerBy(dx, dz) {
+    if (homeMode) {
+      const x = THREE.MathUtils.clamp(player.position.x + dx, homeDoor.x - 3.35, homeDoor.x + 3.35);
+      const z = THREE.MathUtils.clamp(player.position.z + dz, 106.85, 112.55);
+      player.position.set(x, 0, z);
+      return;
+    }
     if (mineMode) { moveMinePlayerBy(dx, dz); return; }
     const distance = Math.hypot(dx, dz);
     if (distance < 1e-8) return;
@@ -979,6 +996,66 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
       id: 'pompompurin-home', name: 'Casa de Pompompurin', ownHome: true,
       width: 4.55, depth: 3.85, wallHeight: 2.34, roofHeight: 1.76, roofType: 'gable'
     });
+    buildHomeInterior();
+  }
+
+  function buildHomeInterior() {
+    homeInterior.position.set(-20, 0, 110);
+    homeFurniture.clear();
+    const room = new THREE.Group(); homeFurniture.add(room);
+    const floor = addMesh(new THREE.BoxGeometry(7.7, 0.18, 6.6), mat(0xd8c3a1), room, false); floor.position.y = -0.09;
+    const wall = mat(0xf0e4c9);
+    const trim = mat(0x987557);
+    const backWall = addMesh(new THREE.BoxGeometry(7.7, 2.75, 0.18), wall, room, false); backWall.position.set(0, 1.37, -3.2);
+    [-1, 1].forEach(side => {
+      const sideWall = addMesh(new THREE.BoxGeometry(0.18, 2.75, 6.6), wall, room, false); sideWall.position.set(side * 3.76, 1.37, 0);
+      const frontWall = addMesh(new THREE.BoxGeometry(2.75, 2.75, 0.18), wall, room, false); frontWall.position.set(side * 2.39, 1.37, 3.2);
+      const baseboard = addMesh(new THREE.BoxGeometry(0.14, 0.18, 6.38), trim, room, false); baseboard.position.set(side * 3.64, 0.12, 0);
+    });
+    const header = addMesh(new THREE.BoxGeometry(2.95, 0.32, 0.2), trim, room, false); header.position.set(0, 2.56, 3.2);
+    const bedFrame = addMesh(new THREE.BoxGeometry(2.0, 0.42, 2.65), trim, room, false); bedFrame.position.set(-2.35, 0.25, -1.32);
+    const mattress = addMesh(new THREE.BoxGeometry(1.86, 0.25, 2.46), mat(0xffefdc), room, false); mattress.position.set(-2.35, 0.56, -1.32);
+    const pillow = addMesh(new THREE.BoxGeometry(1.25, 0.2, 0.56), mat(0xe5c8ba), room, false); pillow.position.set(-2.35, 0.76, -2.16);
+    const rug = addMesh(new THREE.BoxGeometry(2.8, 0.06, 1.8), mat(homeLevel ? 0xd6a98f : 0xd4c19f), room, false); rug.position.set(0.25, 0.03, 0.45);
+    const tableTop = addMesh(new THREE.BoxGeometry(1.65, 0.16, 1.08), mat(0x9b7654), room, false); tableTop.position.set(1.6, 0.82, -1.18);
+    [-0.58, 0.58].forEach(dx => [-0.36, 0.36].forEach(dz => { const leg = addMesh(new THREE.BoxGeometry(0.12, 0.8, 0.12), trim, room, false); leg.position.set(1.6 + dx, 0.4, -1.18 + dz); }));
+    const shelf = addMesh(new THREE.BoxGeometry(1.8, 1.55, 0.42), trim, room, false); shelf.position.set(2.55, 0.88, -2.85);
+    [0, 1, 2].forEach(index => { const book = addMesh(new THREE.BoxGeometry(0.24, 0.62, 0.12), mat([0x879a86, 0xc38875, 0x8a83a1][index]), room, false); book.position.set(2.0 + index * 0.45, 0.55 + (index % 2) * 0.1, -2.59); });
+    const lamp = new THREE.PointLight(0xffd59b, 0.65, 10, 2); lamp.position.set(0.5, 2.25, 0.4); homeFurniture.add(lamp);
+    const shade = addMesh(new THREE.SphereGeometry(0.26, 8, 6), mat(0xeacb8b), room, false); shade.position.copy(lamp.position);
+    if (homeLevel >= 1) {
+      const cabinet = addMesh(new THREE.BoxGeometry(1.1, 0.92, 0.62), mat(0x8b6d54), room, false); cabinet.position.set(2.55, 0.5, 1.1);
+      const pot = addMesh(new THREE.CylinderGeometry(0.2, 0.27, 0.34, 7), mat(0xc78f73), room, false); pot.position.set(2.55, 0.18, 2.2);
+      const leaves = addMesh(new THREE.DodecahedronGeometry(0.43, 0), mat(0x789171), room, false); leaves.position.set(2.55, 0.58, 2.2);
+    }
+    if (homeLevel >= 2) {
+      const fireplace = addMesh(new THREE.BoxGeometry(1.45, 1.65, 0.48), mat(0x8a7770), room, false); fireplace.position.set(-0.1, 0.82, -2.78);
+      const hearth = addMesh(new THREE.BoxGeometry(0.82, 0.62, 0.12), mat(0xf3a66e), room, false); hearth.position.set(-0.1, 0.62, -2.49);
+      const mantle = addMesh(new THREE.BoxGeometry(1.9, 0.16, 0.58), trim, room, false); mantle.position.set(-0.1, 1.7, -2.72);
+    }
+    const nameplate = makeLabel(homeLevel ? `Hogar · nivel ${homeLevel + 1}` : 'Hogar de Pompompurin', '#fff0cf');
+    nameplate.position.set(0, 2.28, 3.08); nameplate.scale.set(2.0, 0.42, 1); room.add(nameplate);
+  }
+
+  function enterHome(restoring = false) {
+    if (homeMode) return false;
+    releaseMovement(); currentSpeed = 0;
+    homeMode = true; homeInterior.visible = true; mineInteriorLayer.visible = false; world.visible = false;
+    player.removeFromParent(); scene.add(player);
+    if (!restoring) { player.position.set(homeDoor.x, 0, 111.45); player.rotation.y = Math.PI; }
+    currentActionPrompt = ''; updateActionPrompt();
+    onStatus('Entraste en tu casa. Puedes recorrerla y mejorarla hablando con Lina.');
+    return true;
+  }
+
+  function exitHome() {
+    if (!homeMode) return false;
+    homeMode = false; homeInterior.visible = false; world.visible = true;
+    player.removeFromParent(); world.add(player);
+    player.position.set(homeDoor.x, getMountainHeightAt(homeDoor.x, homeDoor.z) + 0.02, homeDoor.z + 1.3);
+    player.rotation.y = 0; currentActionPrompt = ''; updateActionPrompt();
+    onStatus('Saliste de casa al sendero del sur.');
+    return true;
   }
 
   function makeSouthHamletHomes() {
@@ -1597,6 +1674,10 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
 
   function makeCaveEntrance(cave) {
     const entrance = new THREE.Group(); entrance.position.set(cave.x, cave.y || 0, cave.z); entrance.rotation.y = cave.rotation; world.add(entrance);
+    cave.key = `cave-${String(cave.index + 1).padStart(2, '0')}`;
+    cave.isCave = true;
+    cave.heading = Number.isFinite(cave.rotation) ? cave.rotation : 0;
+    addMapFeature({ id: cave.key, kind: 'cave', x: cave.x, z: cave.z, halfX: cave.openingRadius, halfZ: cave.openingRadius, color: '#526e72', label: `Cueva ${String(cave.index + 1).padStart(2, '0')}` });
     const dark = new THREE.MeshBasicMaterial({ color: 0x151b27, side: THREE.DoubleSide });
     const stone = mat(cave.tint, 1);
     const opening = addMesh(new THREE.CircleGeometry(1.42, 28), dark, entrance, false); opening.position.set(0, 1.28, 0.13);
@@ -1617,28 +1698,12 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
   }
 
   function makeExcavationSite() {
-    const site = new THREE.Group();
-    site.position.set(digZone.x, 0, digZone.z);
-    world.add(site);
-    const earth = addMesh(new THREE.CircleGeometry(3.2, 28), mat(0x8a755b), site, false);
-    earth.rotation.x = -Math.PI / 2;
-    earth.position.y = -0.025;
-    const rim = addMesh(new THREE.TorusGeometry(3.05, 0.11, 6, 28), mat(0xb69a6b), site, false);
-    rim.rotation.x = Math.PI / 2;
-    rim.position.y = 0.02;
-    for (let i = 0; i < 5; i += 1) {
-      const rock = addMesh(new THREE.DodecahedronGeometry(0.28 + (i % 2) * 0.07, 0), mountainBoulderMaterials[i % mountainBoulderMaterials.length], site, false);
-      const angle = i * Math.PI * 0.4;
-      rock.position.set(Math.cos(angle) * 2.55, 0.2 + (i % 2) * 0.08, Math.sin(angle) * 2.55);
-      rock.scale.set(1.25, 0.8, 0.95);
-    }
-    const post = addMesh(new THREE.CylinderGeometry(0.07, 0.1, 2.25, 6), mat(0x775d47), site);
-    post.position.set(2.9, 1.12, 0.45);
-    const board = addMesh(new THREE.BoxGeometry(1.45, 0.58, 0.12), mat(0x9b7959), site);
-    board.position.set(2.9, 1.82, 0.45);
-    const label = makeLabel('Cantera', '#f8e8c3');
-    label.position.set(2.9, 2.68, 0.45); label.scale.set(1.6, 0.48, 1); site.add(label);
-    addCircleCollider(digZone.x + 2.9, digZone.z + 0.45, 0.2, true, 'solid', 2.3);
+    // Un único letrero orienta al jugador; los hoyos aparecen donde realmente excava.
+    const sign = new THREE.Group(); sign.position.set(digZone.x + 2.8, 0, digZone.z + 0.4); world.add(sign);
+    const post = addMesh(new THREE.CylinderGeometry(0.07, 0.1, 1.85, 6), mat(0x775d47), sign); post.position.y = 0.92;
+    const board = addMesh(new THREE.BoxGeometry(1.35, 0.48, 0.12), mat(0x9b7959), sign); board.position.y = 1.88;
+    const label = makeLabel('Excava aquí', '#f8e8c3'); label.position.set(0, 2.4, 0); label.scale.set(1.55, 0.42, 1); sign.add(label);
+    addCircleCollider(digZone.x + 2.8, digZone.z + 0.4, 0.2, true, 'solid', 2.1);
   }
 
   function sampleMountainSurface(x, z) {
@@ -1941,8 +2006,9 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
   }
 
   function updateMountainAnimals(dt, now) {
-    if (mineMode || activeLake || socialConversationOpen || inputPaused) return;
+    if (mineMode || homeMode || activeLake || socialConversationOpen || inputPaused) return;
     mountainAnimals.forEach(animal => {
+      if (animal.defeated) return;
       const dx = player.position.x - animal.group.position.x;
       const dz = player.position.z - animal.group.position.z;
       const distance = Math.hypot(dx, dz);
@@ -1982,7 +2048,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
       animal.legs.forEach(({ leg, side }) => { leg.rotation.x = gait * side; });
       if (distance < 1.72 && onSameSlope && jumpHeight < 0.7 && now >= animal.attackAt) {
         animal.attackAt = now + 1850;
-        onDamage({ amount: 12, source: animal.name });
+        onDamage({ amount: accessoryTier >= 2 ? 9 : 12, source: animal.name });
         onSound('dig');
       }
     });
@@ -2263,7 +2329,8 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     const toolName = tools.find(tool => tool.tier === toolTier)?.name || 'Manos';
     onEconomy({
       coins, toolTier, toolName, inventory: { ...inventory }, quest: getQuestState(),
-      backpackOwned, capacity: getCarryCapacity(), used: getInventoryUsed(), missions: getMissionStates()
+      backpackOwned, capacity: getCarryCapacity(), used: getInventoryUsed(), missions: getMissionStates(),
+      weaponTier, accessoryTier, homeLevel
     });
   }
 
@@ -2276,6 +2343,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
 
   function nearestInteractive() {
     const candidates = [];
+    if (!homeMode && !mineMode) candidates.push({ type: 'home', distance: Math.hypot(player.position.x - homeDoor.x, player.position.z - homeDoor.z) });
     waterSources.forEach(source => candidates.push({ type: 'water-source', source, distance: Math.max(0, Math.hypot(player.position.x - source.x, player.position.z - source.z) - source.interactionRadius) }));
     woodPiles.filter(pile => pile.remaining > 0).forEach(pile => candidates.push({ type: 'wood', pile, distance: Math.hypot(player.position.x - pile.x, player.position.z - pile.z) }));
     keySpots.forEach((position, index) => {
@@ -2287,12 +2355,10 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     miningSites.forEach(site => {
       if (!site.tunnel) return;
       candidates.push({ type: 'mine', site, progress: 0, distance: Math.hypot(player.position.x - site.tunnel.start.x, player.position.z - site.tunnel.start.z) });
-      candidates.push({ type: 'mine', site, progress: site.tunnel.length, distance: Math.hypot(player.position.x - site.tunnel.end.x, player.position.z - site.tunnel.end.z) });
     });
     mountainMines.forEach(site => {
       if (!site.tunnel) return;
       candidates.push({ type: 'mine', site, progress: 0, distance: Math.hypot(player.position.x - site.tunnel.start.x, player.position.z - site.tunnel.start.z) });
-      candidates.push({ type: 'mine', site, progress: site.tunnel.length, distance: Math.hypot(player.position.x - site.tunnel.end.x, player.position.z - site.tunnel.end.z) });
     });
     candidates.sort((a, b) => a.distance - b.distance);
     return candidates[0] || null;
@@ -2302,10 +2368,12 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     let label = activeLake ? (diving ? 'Subir' : 'Bucear') : 'Excavar';
     let aria = activeLake ? (diving ? 'Volver a la superficie' : 'Sumergirse en el lago') : 'Excavar tierra o piedra';
     let type = activeLake ? 'water' : 'dig';
-    if (mineMode && activeMine?.tunnel) {
-      const nearExit = mineProgress < 1.45 || mineProgress > activeMine.tunnel.length - 1.45;
+    if (homeMode) {
+      label = 'Salir de casa'; aria = 'Salir de la casa de Pompompurin'; type = 'home-exit';
+    } else if (mineMode && activeMine?.tunnel) {
+      const nearExit = mineProgress < 1.45;
       label = nearExit ? 'Salir de mina' : 'Picar';
-      aria = nearExit ? 'Salir de la galería a la superficie' : 'Picar la pared de la mina';
+      aria = nearExit ? 'Volver a la superficie por el hoyo de entrada' : 'Picar la pared de la mina';
       type = nearExit ? 'mine-exit' : 'mine-dig';
     } else if (!activeLake) {
       const target = nearestInteractive();
@@ -2314,6 +2382,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
         else if (target.type === 'chest') { type = 'chest'; label = 'Abrir cofre'; aria = 'Abrir el cofre'; }
         else if (target.type === 'cave') { type = 'cave'; label = 'Cueva'; aria = 'Examinar la cueva'; }
         else if (target.type === 'mine') { type = 'mine'; label = 'Entrar a mina'; aria = 'Entrar a la galería curva'; }
+        else if (target.type === 'home') { type = 'home'; label = 'Entrar en casa'; aria = 'Entrar en la casa de Pompompurin'; }
         else if (target.type === 'water-source') { type = 'water-source'; label = 'Llenar agua'; aria = `Llenar la cantimplora en ${target.source.name}`; }
         else if (target.type === 'wood') { type = 'wood'; label = 'Recoger madera'; aria = `Recoger madera de ${target.pile.label}`; }
         else if (target.villager.role === 'comerciante') { type = 'merchant'; label = 'Comercio'; aria = 'Hablar con el comerciante'; }
@@ -2366,11 +2435,13 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     const forwardZ = Math.sin(heading);
     const sideX = -forwardZ;
     const sideZ = forwardX;
-    const centerY = getMountainHeightAt(site.x, site.z) - 4.9;
-    const bends = [[0, 0], [3.2, 1.1], [6.3, 3.7], [9.8, 4.4], [13.2, 2.2], [16.4, -1.25], [19.5, -2.2]];
-    const points = bends.map(([forward, side]) => new THREE.Vector3(
+    const baseY = getMountainHeightAt(site.x, site.z);
+    const bends = site.isCave
+      ? [[0, 0, 2.3], [4.8, 1.1, 2.8], [9.2, 4.2, 3.8], [14.4, 5.1, 5.2], [20.2, 2.6, 6.3], [26.1, -1.4, 7.4], [32.8, -2.3, 8.2]]
+      : [[0, 0, 2.6], [3.2, 1.1, 3.1], [6.3, 3.7, 4.1], [9.8, 4.4, 5.1], [13.2, 2.2, 6.2], [16.4, -1.25, 7.1], [21.5, -2.2, 8.0]];
+    const points = bends.map(([forward, side, depth]) => new THREE.Vector3(
       site.x + forwardX * forward + sideX * side,
-      centerY,
+      baseY - depth,
       site.z + forwardZ * forward + sideZ * side
     ));
     const curve = new THREE.CatmullRomCurve3(points, false, 'centripetal', 0.42);
@@ -2409,8 +2480,9 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     );
     tube.name = 'walkable-mine-shell';
     mineInteriorLayer.add(interior);
-    for (let index = 0; index < 5; index += 1) {
-      const t = 0.08 + index * 0.21;
+    const crystalCount = site.isCave ? 9 : 7;
+    for (let index = 0; index < crystalCount; index += 1) {
+      const t = 0.06 + index * (0.86 / Math.max(1, crystalCount - 1));
       const point = curve.getPointAt(t);
       const tangent = curve.getTangentAt(t);
       const normal = new THREE.Vector3(-tangent.z, 0, tangent.x).normalize();
@@ -2428,19 +2500,18 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
       glow.position.copy(crystal.position);
       interior.add(glow);
     }
-    [0, 1].forEach(end => {
-      const t = end ? 1 : 0;
-      const point = curve.getPointAt(t);
-      const tangent = curve.getTangentAt(t);
-      const portal = addMesh(new THREE.TorusGeometry(2.35, 0.16, 7, 22), mat(0xb89d70), interior, false);
-      portal.position.copy(point);
-      portal.rotation.y = Math.atan2(tangent.x, tangent.z) + (end ? Math.PI : 0);
-      const lantern = new THREE.PointLight(0xffd18a, 0.92, 8, 2);
-      lantern.position.copy(point).add(new THREE.Vector3(0, 0.4, 0));
-      interior.add(lantern);
-    });
+    const entrancePoint = curve.getPointAt(0);
+    const entranceTangent = curve.getTangentAt(0);
+    const portal = addMesh(new THREE.TorusGeometry(2.25, 0.14, 7, 22), mat(0xb89d70), interior, false);
+    portal.position.copy(entrancePoint);
+    portal.rotation.y = Math.atan2(entranceTangent.x, entranceTangent.z);
+    const entranceLamp = new THREE.PointLight(0xffd18a, 0.92, 8, 2);
+    entranceLamp.position.copy(entrancePoint).add(new THREE.Vector3(0, 0.4, 0));
+    interior.add(entranceLamp);
 
-    const surfaceEntrance = new THREE.Group();
+    let surfaceEntrance = null;
+    if (!site.isCave) {
+    surfaceEntrance = new THREE.Group();
     surfaceEntrance.position.set(site.x, getMountainHeightAt(site.x, site.z), site.z);
     world.add(surfaceEntrance);
     surfaceEntrance.rotation.y = Math.PI / 2 - heading;
@@ -2492,16 +2563,14 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     const lamp = new THREE.PointLight(0xc8c1ed, 0.6, 5.5, 2);
     lamp.position.set(0, 1.5, 0.05);
     surfaceEntrance.add(lamp);
+    }
     const endPoint = points[points.length - 1];
-    const surfaceExit = surfaceEntrance.clone(true);
-    surfaceExit.position.set(endPoint.x, getMountainHeightAt(endPoint.x, endPoint.z), endPoint.z);
-    surfaceExit.rotation.y = Math.PI;
-    world.add(surfaceExit);
-    addMapFeature({ id: `${site.isMountainMine ? 'mountain-mine' : 'mine'}-${site.key.replace(',', '-')}`, kind: site.isMountainMine ? 'mountain-mine' : 'mine', x: site.x, z: site.z, halfX: 1.25, halfZ: 1.25, color: '#568b87', label: site.isMountainMine ? 'Mina de montaña' : 'Entrada a mina' });
-    addMapFeature({ id: `${site.isMountainMine ? 'mountain-mine-exit' : 'mine-exit'}-${site.key.replace(',', '-')}`, kind: site.isMountainMine ? 'mountain-mine-exit' : 'mine-exit', x: points[points.length - 1].x, z: points[points.length - 1].z, halfX: 1.25, halfZ: 1.25, color: '#568b87', label: 'Salida de mina' });
+    if (!site.isCave && !mapFeatures.some(feature => feature.id === `${site.isMountainMine ? 'mountain-mine' : 'mine'}-${site.key.replace(',', '-')}`)) {
+      addMapFeature({ id: `${site.isMountainMine ? 'mountain-mine' : 'mine'}-${site.key.replace(',', '-')}`, kind: site.isMountainMine ? 'mountain-mine' : 'mine', x: site.x, z: site.z, halfX: 1.25, halfZ: 1.25, color: '#568b87', label: site.isMountainMine ? 'Mina de montaña' : 'Hoyo de mina' });
+    }
 
     site.tunnel = {
-      curve, length, centerY, group: interior, surfaceEntrance, surfaceExit,
+      curve, length, group: interior, surfaceEntrance, surfaceExit: null,
       start: { x: site.x, z: site.z }, end: { x: points[points.length - 1].x, z: points[points.length - 1].z }
     };
     return site.tunnel;
@@ -2510,8 +2579,8 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
   function clearMiningSites() {
     miningSites.forEach(site => {
       site.tunnel?.group.removeFromParent();
-      site.tunnel?.surfaceEntrance.removeFromParent();
-      site.tunnel?.surfaceExit.removeFromParent();
+      site.tunnel?.surfaceEntrance?.removeFromParent();
+      site.tunnel?.surfaceExit?.removeFromParent();
       site.visual?.group.removeFromParent();
     });
     miningPatches.length = 0;
@@ -2533,7 +2602,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     const tangent = tunnel.curve.getTangentAt(t);
     player.position.set(
       point.x - tangent.z * mineLateral,
-      tunnel.centerY - 2.22,
+      point.y - 2.12,
       point.z + tangent.x * mineLateral
     );
     player.rotation.y = Math.atan2(tangent.x, tangent.z);
@@ -2562,7 +2631,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     notifyWaterState();
     currentActionPrompt = '';
     updateActionPrompt();
-    if (!silent) { onSound('cave'); onStatus('Entraste a una mina curva. Sigue la galería hasta una de sus salidas.'); }
+    if (!silent) { onSound('cave'); onStatus(site.isCave ? 'Entraste en la cueva. Sigue la galería y vuelve por el mismo hoyo.' : 'Entraste a la mina. Explora la galería y regresa por el hoyo de entrada.'); }
     return true;
   }
 
@@ -2581,10 +2650,9 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
   function exitMine() {
     if (!mineMode || !activeMine?.tunnel) return false;
     const tunnel = activeMine.tunnel;
-    const atStart = mineProgress <= tunnel.length * 0.5;
-    const exit = atStart ? tunnel.start : tunnel.end;
+    const exit = tunnel.start;
     const landing = findSafeSurfaceLanding(exit.x, exit.z);
-    const tangent = tunnel.curve.getTangentAt(atStart ? 0 : 1);
+    const tangent = tunnel.curve.getTangentAt(0);
     mineMode = false;
     mineInteriorLayer.visible = false;
     activeMine = null;
@@ -2592,7 +2660,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     player.removeFromParent();
     world.add(player);
     player.position.copy(landing);
-    player.rotation.y = Math.atan2(tangent.x, tangent.z) + (atStart ? Math.PI : 0);
+    player.rotation.y = Math.atan2(tangent.x, tangent.z) + Math.PI;
     scene.background.copy(originalBackground);
     scene.fog.color.copy(originalFogColor);
     scene.fog.near = originalFogNear;
@@ -2604,7 +2672,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     currentActionPrompt = '';
     updateActionPrompt();
     onSound('surface');
-    onStatus('Volviste a la superficie. La galería queda abierta para otra visita.');
+    onStatus('Volviste a la superficie por el mismo hoyo. La galería queda abierta para otra visita.');
     return true;
   }
 
@@ -2618,12 +2686,14 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     const forward = dx * tangent.x + dz * tangent.z;
     const across = dx * -tangent.z + dz * tangent.x;
     const nextProgress = mineProgress + forward;
-    if ((nextProgress < 0 && forward < 0) || (nextProgress > tunnel.length && forward > 0)) {
-      mineProgress = nextProgress < 0 ? 0 : tunnel.length;
+    if (nextProgress < 0 && forward < 0) {
+      mineProgress = 0;
       exitMine();
       return;
     }
-    placePlayerInMine(nextProgress, mineLateral + across);
+    const boundedProgress = Math.min(nextProgress, tunnel.length);
+    if (nextProgress > tunnel.length && forward > 0) onStatus('La galería termina aquí. Regresa siguiendo el túnel hacia el hoyo de entrada.');
+    placePlayerInMine(boundedProgress, mineLateral + across);
     if (Math.abs(forward) + Math.abs(across) > 0.01) player.rotation.y = Math.atan2(dx, dz);
   }
 
@@ -2720,6 +2790,9 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     const actions = [
       ...missionActions,
       ...tools.filter(tool => tool.id === 'wooden-spade' || toolTier >= tool.tier).map(tool => ({ id: `buy:${tool.id}`, label: toolTier >= tool.tier ? `${tool.name} · ya la tienes` : `Comprar ${tool.name} · ${tool.price} monedas`, disabled: toolTier >= tool.tier || coins < tool.price })),
+      { id: 'buy-weapon:trail-spear', label: weaponTier >= 1 ? 'Lanza de aventurero · ya la tienes' : 'Comprar lanza de aventurero · 14 monedas', disabled: weaponTier >= 1 || coins < 14 },
+      { id: 'buy-accessory:boots', label: accessoryTier >= 1 ? 'Botas ligeras · ya las tienes' : 'Comprar botas ligeras · 8 monedas', disabled: accessoryTier >= 1 || coins < 8 },
+      { id: 'buy-accessory:charm', label: accessoryTier >= 2 ? 'Amuleto protector · ya lo tienes' : 'Comprar amuleto protector · 18 monedas', disabled: accessoryTier >= 2 || accessoryTier < 1 || coins < 18 },
       { id: 'close', label: 'Cerrar' }
     ];
     showConversation({ speaker: `${villager.name} · Comerciante`, text, actions });
@@ -2735,14 +2808,36 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     return true;
   }
 
+  function getHomeUpgrade() {
+    if (homeLevel === 0) return { materials: { wood: 4, stone: 2 }, coins: 0, label: 'Ampliar casa · 4 madera + 2 piedra' };
+    if (homeLevel === 1) return { materials: { wood: 5, ironOre: 2 }, coins: 8, label: 'Renovar casa · 5 madera + 2 hierro + 8 monedas' };
+    return null;
+  }
+
+  function openHome() {
+    const upgrade = getHomeUpgrade();
+    const affordable = upgrade && coins >= upgrade.coins && canPayRecipe(upgrade.materials);
+    showConversation({ speaker: 'Casa de Pompompurin', text: homeLevel === 0
+      ? 'Este es tu hogar. Entra a descansar y reúne madera y piedra con Lina para hacerlo más acogedor.'
+      : homeLevel === 1
+        ? 'La casa ya tiene más espacio. Bruno puede ayudarte a conseguir hierro para la última mejora.'
+        : 'Tu casa está completa: tiene una sala cálida y sitio para todo lo que has conseguido.', actions: [
+      { id: 'enter-home', label: 'Entrar en casa', primary: true },
+      { id: 'upgrade-home', label: upgrade?.label || 'Casa completamente mejorada', disabled: !affordable, primary: Boolean(affordable) },
+      { id: 'close', label: 'Cerrar' }
+    ] });
+  }
+
   function openBlacksmith(villager) {
     const actions = [
       { id: 'craft:copper-pickaxe', label: 'Forjar pico de cobre · 3 Cu + 1 carbón', disabled: toolTier >= 2 || !canPayRecipe({ copperOre: 3, coal: 1 }), primary: toolTier < 2 },
       { id: 'craft:iron-pickaxe', label: 'Forjar pico de hierro · 4 Fe + 2 carbón', disabled: toolTier < 2 || toolTier >= 3 || !canPayRecipe({ ironOre: 4, coal: 2 }) },
       { id: 'craft:crystal-lantern', label: 'Farol de veta · 1 Cu + 1 carbón + 1 cristal', disabled: lanternOwned || !canPayRecipe({ copperOre: 1, coal: 1, crystal: 1 }) },
+      { id: 'craft:wooden-spear', label: 'Fabricar lanza de madera · 3 madera + 1 piedra', disabled: weaponTier >= 1 || !canPayRecipe({ wood: 3, stone: 1 }) },
+      { id: 'craft:iron-blade', label: 'Forjar hoja de hierro · 2 hierro + 1 madera', disabled: weaponTier < 1 || weaponTier >= 2 || !canPayRecipe({ ironOre: 2, wood: 1 }) },
       { id: 'close', label: 'Cerrar' }
     ];
-    showConversation({ speaker: `${villager.name} · Herrero`, text: 'Trae las vetas de las galerías. Con cada pico se excava más rápido; el farol de cristal ilumina tu camino bajo tierra.', actions });
+    showConversation({ speaker: `${villager.name} · Herrero`, text: 'Trae las vetas de las galerías. Con cada pico se excava más rápido; también puedo forjar armas para defenderte de los lobos.', actions });
   }
 
   function openCarpenter(villager) {
@@ -2782,11 +2877,12 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
   function openCave(cave) {
     const canMine = toolTier >= 2 && !cave.resourceTaken;
     const text = cave.resourceTaken
-      ? 'La entrada está tranquila; ya extrajiste el cristal de esta cueva.'
+      ? 'La entrada está tranquila; ya extrajiste su cristal. Aún puedes recorrer la galería y buscar otra veta.'
       : toolTier < 2
-        ? 'Sientes un brillo en el fondo. Hace falta un pico de cobre para sacar los cristales.'
-        : 'Un brillo azul aparece entre las rocas. Puedes extraer un cristal con tu pico.';
+        ? 'Una galería desciende en curva. Puedes explorarla; para extraer el cristal necesitarás un pico de cobre.'
+        : 'Una galería desciende en curva y se ven vetas al fondo. Puedes explorarla o extraer el cristal con tu pico.';
     showConversation({ speaker: `Cueva ${String(cave.index + 1).padStart(2, '0')}`, text, actions: [
+      { id: `enter-cave:${cave.id}`, label: 'Explorar galería', primary: true },
       { id: `search-cave:${cave.id}`, label: cave.resourceTaken ? 'Cueva explorada' : 'Buscar cristal', disabled: !canMine, primary: true },
       { id: 'close', label: 'Cerrar' }
     ] });
@@ -2841,14 +2937,16 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
 
   function interact() {
     if (won || inputPaused || socialConversationOpen) return false;
+    if (homeMode) return exitHome();
     if (mineMode) {
-      const nearExit = mineProgress < 1.45 || (activeMine?.tunnel && mineProgress > activeMine.tunnel.length - 1.45);
+      const nearExit = mineProgress < 1.45;
       return nearExit ? exitMine() : mineTunnelWall();
     }
     if (updateWaterMode(performance.now())) { toggleDive(); return true; }
     const target = nearestInteractive();
     if (target && target.distance <= 2.8) {
       if (target.type === 'wood') return collectWood(target.pile);
+      if (target.type === 'home') { openHome(); return true; }
       if (target.type === 'key') {
         keysFound[target.index] = true;
         const count = keysFound.filter(Boolean).length;
@@ -2903,6 +3001,31 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     return interact();
   }
 
+  function attack() {
+    if (won || inputPaused || socialConversationOpen || homeMode || mineMode) return false;
+    if (weaponTier < 1) { onStatus('Primero compra o fabrica un arma con Don Tacho o Bruno.'); return false; }
+    const now = performance.now();
+    if (now < attackCooldown) return false;
+    const target = mountainAnimals
+      .filter(animal => !animal.defeated)
+      .map(animal => ({ animal, distance: Math.hypot(player.position.x - animal.group.position.x, player.position.z - animal.group.position.z) }))
+      .filter(candidate => candidate.distance <= 3.7 && Math.abs(player.position.y - candidate.animal.group.position.y) < 3.5)
+      .sort((a, b) => a.distance - b.distance)[0]?.animal;
+    if (!target) { onStatus('No hay un animal cerca para atacar.'); return false; }
+    attackCooldown = now + 680;
+    target.health = Math.max(0, (Number(target.health) || 3) - (weaponTier >= 2 ? 2 : 1));
+    player.rotation.y = Math.atan2(target.group.position.x - player.position.x, target.group.position.z - player.position.z);
+    onSound('dig');
+    if (target.health <= 0) {
+      target.defeated = true; target.group.visible = false;
+      if (target.mapFeature) target.mapFeature.hidden = true;
+      coins += 3;
+      onStatus(`Derrotaste a ${target.name} y encontraste 3 monedas.`);
+      notifyEconomy();
+    } else onStatus(`Golpeaste a ${target.name}. Le quedan ${target.health} golpes.`);
+    return true;
+  }
+
   function socialAction(actionId) {
     if (!actionId) return false;
     if (actionId === 'close') {
@@ -2912,6 +3035,32 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
       currentActionPrompt = '';
       updateActionPrompt();
       return true;
+    }
+    if (actionId === 'enter-home') {
+      socialConversationOpen = false;
+      activeVillagerConversation = null;
+      return enterHome();
+    }
+    if (actionId === 'upgrade-home') {
+      const upgrade = getHomeUpgrade();
+      if (!upgrade || coins < upgrade.coins || !payRecipe(upgrade.materials)) { onStatus('Te faltan materiales o monedas para mejorar la casa.'); return false; }
+      coins -= upgrade.coins; homeLevel += 1; buildHomeInterior();
+      onSound('key'); onStatus(homeLevel === 1 ? 'Lina amplió tu casa: ahora tiene más muebles y un rincón de lectura.' : 'La casa quedó renovada con una sala cálida y chimenea.');
+      notifyEconomy(); openHome(); return true;
+    }
+    if (actionId === 'buy-weapon:trail-spear') {
+      if (weaponTier >= 1 || coins < 14) { onStatus('La lanza de aventurero cuesta 14 monedas.'); return false; }
+      coins -= 14; weaponTier = 1; onStatus('Compraste una lanza de aventurero. Ya puedes defenderte de los lobos.');
+      onSound('key'); notifyEconomy(); const merchant = villagers.find(v => v.role === 'comerciante'); if (merchant) openMerchant(merchant); return true;
+    }
+    if (actionId.startsWith('buy-accessory:')) {
+      const accessory = actionId.slice('buy-accessory:'.length);
+      const tier = accessory === 'boots' ? 1 : accessory === 'charm' ? 2 : 0;
+      const price = tier === 1 ? 8 : 18;
+      if (!tier || accessoryTier >= tier || accessoryTier < tier - 1 || coins < price) { onStatus('No puedes comprar ese accesorio todavía o te faltan monedas.'); return false; }
+      coins -= price; accessoryTier = tier;
+      onStatus(tier === 1 ? 'Compraste botas ligeras: ahora corres un poco más rápido.' : 'El amuleto protector reduce el daño de los lobos.');
+      onSound('key'); notifyEconomy(); const merchant = villagers.find(v => v.role === 'comerciante'); if (merchant) openMerchant(merchant); return true;
     }
     if (actionId === 'accept-quest') {
       const quest = quests[questStage];
@@ -2985,6 +3134,16 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
         coins -= 4; backpackOwned = true; onStatus(`Mochila de viaje lista: ahora tienes ${getCarryCapacity()} espacios.`);
         onSound('key'); notifyEconomy(); const artisan = villagers.find(v => v.role === 'carpintera'); if (artisan) openCarpenter(artisan); return true;
       }
+      if (recipe === 'wooden-spear') {
+        if (weaponTier >= 1 || !payRecipe({ wood: 3, stone: 1 })) { onStatus('La lanza de madera necesita 3 maderas y 1 piedra.'); return false; }
+        weaponTier = 1; onStatus('Bruno fabricó una lanza de madera para defenderte de los lobos.');
+        onSound('key'); notifyEconomy(); const smith = villagers.find(v => v.role === 'herrero'); if (smith) openBlacksmith(smith); return true;
+      }
+      if (recipe === 'iron-blade') {
+        if (weaponTier < 1 || weaponTier >= 2 || !payRecipe({ ironOre: 2, wood: 1 })) { onStatus('La hoja de hierro requiere una lanza inicial, 2 minerales de hierro y 1 madera.'); return false; }
+        weaponTier = 2; onStatus('Bruno reforzó tu lanza con una hoja de hierro: ahora causa más daño.');
+        onSound('key'); notifyEconomy(); const smith = villagers.find(v => v.role === 'herrero'); if (smith) openBlacksmith(smith); return true;
+      }
       if (recipe === 'copper-pickaxe') {
         if (toolTier >= 2 || !payRecipe({ copperOre: 3, coal: 1 })) { onStatus('El pico de cobre necesita 3 minerales de cobre y 1 carbón.'); return false; }
         toolTier = 2; onStatus('Bruno forjó el pico de cobre. Las vetas se extraen con la mitad de golpes.');
@@ -3021,6 +3180,13 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
       onSound('key'); onStatus(`Misión completada: ganaste ${quest.reward} monedas.`); notifyEconomy();
       const merchant = villagers.find(v => v.role === 'comerciante'); if (merchant) openMerchant(merchant);
       return true;
+    }
+    if (actionId.startsWith('enter-cave:')) {
+      const cave = caves.find(entry => entry.id === actionId.slice('enter-cave:'.length));
+      if (!cave) return false;
+      socialConversationOpen = false;
+      activeVillagerConversation = null;
+      return enterMine(cave, 0);
     }
     if (actionId.startsWith('search-cave:')) {
       const cave = caves.find(entry => entry.id === actionId.slice('search-cave:'.length));
@@ -3098,7 +3264,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
         }) : []
       })),
       features: [
-        ...mapFeatures.map(feature => ({ ...feature })),
+        ...mapFeatures.filter(feature => !feature.hidden).map(feature => ({ ...feature })),
         ...villagers.map(villager => ({
           id: `person-${villager.name}`, kind: 'person', x: villager.person.position.x, z: villager.person.position.z,
           rotation: villager.person.rotation.y, halfX: 0.24, halfZ: 0.24, color: '#8b8375', label: villager.name
@@ -3134,6 +3300,11 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
       questStage,
       questAccepted,
       lanternOwned,
+      weaponTier,
+      accessoryTier,
+      homeLevel,
+      homeMode,
+      mountainAnimalsDefeated: mountainAnimals.map(animal => Boolean(animal.defeated)),
       woodPiles: woodPiles.map(pile => pile.remaining),
       mine: mineMode && activeMine ? { key: activeMine.key, progress: mineProgress, lateral: mineLateral } : null,
       mountainMineSites: mountainMines.map(site => ({ key: site.key, phase: site.phase, hits: site.hits, stoneYield: site.stoneYield })),
@@ -3148,19 +3319,27 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
   function restoreState(state) {
     if (!state || state.version !== 1) return false;
     if (mineMode) exitMine();
+    if (homeMode) exitHome();
     const x = Number(state.x); const z = Number(state.z); const rotation = Number(state.rotation || 0);
     if (![x, z, rotation].every(Number.isFinite) || Math.abs(x) > 2000 || Math.abs(z) > 2000) return false;
     const flags = Array.isArray(state.keysFound) && state.keysFound.length === 3
       ? state.keysFound.map(Boolean)
       : [false, false, false];
-    const groundY = getMountainHeightAt(x, z);
-    if (isPositionBlocked(x, z, groundY)) return false;
+    const savedHomeMode = Boolean(state.homeMode);
+    const savedMineMode = Boolean(state.mine);
+    const insideHomeBounds = Math.abs(x - homeDoor.x) <= 3.6 && z >= 106.7 && z <= 112.65;
+    const groundY = savedHomeMode ? 0 : getMountainHeightAt(x, z);
+    if (savedHomeMode ? !insideHomeBounds : !savedMineMode && isPositionBlocked(x, z, groundY)) return false;
 
     player.position.set(x, groundY, z); player.rotation.y = rotation; releaseMovement();
     coins = Math.max(0, Math.min(999999, Math.floor(Number.isFinite(Number(state.coins)) ? Number(state.coins) : 0)));
     toolTier = Math.max(0, Math.min(tools.length, Math.floor(Number.isFinite(Number(state.toolTier)) ? Number(state.toolTier) : 0)));
     backpackOwned = Boolean(state.backpackOwned);
     lanternOwned = Boolean(state.lanternOwned);
+    weaponTier = Math.max(0, Math.min(2, Math.floor(Number.isFinite(Number(state.weaponTier)) ? Number(state.weaponTier) : 0)));
+    accessoryTier = Math.max(0, Math.min(2, Math.floor(Number.isFinite(Number(state.accessoryTier)) ? Number(state.accessoryTier) : 0)));
+    homeLevel = Math.max(0, Math.min(2, Math.floor(Number.isFinite(Number(state.homeLevel)) ? Number(state.homeLevel) : 0)));
+    buildHomeInterior();
     minerLamp.visible = lanternOwned;
     for (const key of Object.keys(inventory)) {
       const value = Number(state.inventory?.[key]);
@@ -3193,6 +3372,11 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
       site.phase = saved && ['stone', 'depleted'].includes(saved.phase) ? saved.phase : 'stone';
       site.hits = Math.max(0, Math.min(3, Math.floor(Number(saved?.hits) || 0)));
       site.stoneYield = Math.max(0, Math.min(4, Math.floor(Number(saved?.stoneYield) || 0)));
+    });
+    mountainAnimals.forEach((animal, index) => {
+      animal.defeated = Boolean(state.mountainAnimalsDefeated?.[index]);
+      animal.group.visible = !animal.defeated;
+      if (animal.mapFeature) animal.mapFeature.hidden = animal.defeated;
     });
     caves.forEach((cave, index) => { cave.resourceTaken = Boolean(state.caveResources?.[index]); });
     woodPiles.forEach((pile, index) => setWoodPileRemaining(pile, Array.isArray(state.woodPiles) ? state.woodPiles[index] ?? pile.total : pile.total));
@@ -3228,18 +3412,20 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     notifyEconomy(); currentActionPrompt = ''; updateActionPrompt();
     const savedMine = state.mine;
     if (savedMine && typeof savedMine.key === 'string') {
-      const site = miningSites.get(savedMine.key) || mountainMines.find(entry => entry.key === savedMine.key);
+      const site = miningSites.get(savedMine.key) || mountainMines.find(entry => entry.key === savedMine.key) || caves.find(entry => entry.key === savedMine.key);
       const progress = Number(savedMine.progress);
       const lateral = Number(savedMine.lateral);
-      if (site && !site.tunnel) makeMineTunnel(site);
-      if (site?.tunnel && Number.isFinite(progress) && Number.isFinite(lateral)) enterMine(site, progress, lateral, true);
+      if (!savedHomeMode && site && !site.tunnel) makeMineTunnel(site);
+      if (!savedHomeMode && site?.tunnel && Number.isFinite(progress) && Number.isFinite(lateral)) enterMine(site, progress, lateral, true);
     }
+    if (savedHomeMode) enterHome(true);
     nextEnvironmentNotice = 0;
     return true;
   }
 
   function reset() {
     if (mineMode) exitMine();
+    if (homeMode) exitHome();
     player.position.copy(spawnSpot);
     releaseMovement();
     activeLake = null; diving = false; swimBlend = 0; diveBlend = 0; diveUntil = 0;
@@ -3247,12 +3433,14 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     notifyWaterState();
     keysFound.fill(false); won = false; chestOpened = false;
     coins = 0; toolTier = 0; backpackOwned = false;
+    weaponTier = 0; accessoryTier = 0; homeLevel = 0; buildHomeInterior();
     Object.keys(inventory).forEach(key => { inventory[key] = 0; });
     mountainMines.forEach(site => { site.phase = 'stone'; site.hits = 0; site.stoneYield = 0; });
     questStage = 0;
     questAccepted = false;
     clearMiningSites(); caves.forEach(cave => { cave.resourceTaken = false; });
     lanternOwned = false; minerLamp.visible = false;
+    mountainAnimals.forEach(animal => { animal.defeated = false; animal.health = 3; animal.group.visible = true; if (animal.mapFeature) animal.mapFeature.hidden = false; });
     woodPiles.forEach(pile => setWoodPileRemaining(pile, pile.total));
     worldTimeSeconds = 48; weather = { type: 'clear', nextAt: 122, until: 0, x: 0, z: 0, seed: 0 };
     stepClock = 0; chestAppearedAt = 0; nextEnvironmentNotice = 0;
@@ -3373,7 +3561,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
       jumpHeight = Math.sin(Math.PI * jumpProgress) * JUMP_HEIGHT;
       if (jumpProgress >= 1) jumpHeight = 0;
     }
-    const targetSpeed = moving && !won ? (activeLake ? (diving ? 1.65 : 2.45) : running ? 6.15 : 3.7) : 0;
+    const targetSpeed = moving && !won ? (activeLake ? (diving ? 1.65 : 2.45) : running ? 6.15 + (accessoryTier >= 1 ? 0.45 : 0) : 3.7 + (accessoryTier >= 1 ? 0.35 : 0)) : 0;
     currentSpeed = THREE.MathUtils.damp(currentSpeed, targetSpeed, moving ? 7.5 : 10, dt);
     if (moving && !won) {
       movePlayerBy(direction.x * currentSpeed * dt * movementStrength, direction.z * currentSpeed * dt * movementStrength);
@@ -3524,7 +3712,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
       desired = new THREE.Vector3(focusX - tangent.x * 3.3, targetCameraHeight, focusZ - tangent.z * 3.3);
     } else desired = new THREE.Vector3(focusX + 10, targetCameraHeight, focusZ + 11);
     const easedCamera = camera.position.clone().lerp(desired, 1 - Math.exp(-5.8 * dt));
-    camera.position.copy(mineMode ? easedCamera : resolveCameraBoom(cameraTarget, easedCamera));
+    camera.position.copy(mineMode || homeMode ? easedCamera : resolveCameraBoom(cameraTarget, easedCamera));
     camera.lookAt(cameraTarget);
     sun.position.set(player.position.x - 12, player.position.y + 20, player.position.z + 10);
     sun.target.position.copy(player.position);
@@ -3533,8 +3721,8 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
   animate();
 
   return {
-    move, dig, interact, talk, jump, setRunning, setInputPaused, reset, setMovementVector, getState, getMapState, restoreState, socialAction, consumeFood, consumeWater,
-    getEconomy: () => ({ coins, toolTier, inventory: { ...inventory }, quest: getQuestState() }),
+    move, dig, interact, talk, jump, attack, setRunning, setInputPaused, reset, setMovementVector, getState, getMapState, restoreState, socialAction, consumeFood, consumeWater,
+    getEconomy: () => ({ coins, toolTier, weaponTier, accessoryTier, homeLevel, inventory: { ...inventory }, quest: getQuestState() }),
     getEnvironment: () => ({ worldTimeSeconds, weather: { ...weather } })
   };
 }

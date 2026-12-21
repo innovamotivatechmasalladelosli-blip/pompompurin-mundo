@@ -53,7 +53,8 @@
     <section id="economy-panel" class="hud inventory-panel" aria-label="Inventario y capacidad" aria-live="polite">
       <div class="inventory-heading"><strong>Inventario</strong><span><b id="inventory-used">0</b>/<b id="inventory-capacity">8</b> espacios</span></div>
       <div id="inventory-slots" class="inventory-slots" role="group" aria-label="Espacios de mochila"></div>
-      <div class="inventory-footer"><span id="backpack-status">Mochila básica · mejora con Don Tacho</span><span><b id="coin-count">0</b> monedas · <span id="tool-name">Manos</span></span></div>
+      <div class="inventory-footer"><span id="backpack-status">Mochila básica · mejora con Lina</span><span><b id="coin-count">0</b> monedas · <span id="tool-name">Manos</span></span></div>
+      <p id="equipment-status" class="equipment-status" aria-live="polite">Sin arma · Casa nivel 1</p>
       <span id="inventory-dirt" hidden>0</span><span id="inventory-stone" hidden>0</span><span id="inventory-crystal" hidden>0</span><span id="inventory-copper" hidden>0</span><span id="inventory-iron" hidden>0</span><span id="inventory-coal" hidden>0</span><span id="inventory-wood" hidden>0</span><span id="inventory-apple" hidden>0</span><span id="inventory-bread" hidden>0</span><span id="inventory-pudding" hidden>0</span><span id="inventory-water" hidden>0</span>
     </section>
 
@@ -83,13 +84,13 @@
       <p class="mobile-guide">Activa Correr para avanzar más rápido; en los lagos podrás nadar y explorar el fondo.</p>
       <div class="legend desktop-legend" aria-label="Controles de teclado">
         <span><b class="keycap">WASD</b> o flechas · mover</span>
-        <span><b class="keycap">Mayús</b> correr · <b class="keycap">J</b> saltar</span>
+        <span><b class="keycap">Mayús</b> correr · <b class="keycap">J</b> saltar · <b class="keycap">F</b> atacar</span>
         <span><b class="keycap">Espacio</b> o <b class="keycap">E</b> · escarbar / bucear</span>
       </div>
       <div class="legend mobile-legend" aria-label="Controles táctiles">
         <span>Arrastra el stick · mover</span>
         <span><b class="keycap">Correr</b> · acelerar · <b class="keycap">Saltar</b> · brincar</span>
-        <span><b class="keycap">Escarbar</b> · buscar / bucear</span>
+        <span><b class="keycap">Escarbar</b> · buscar / bucear · <b class="keycap">Atacar</b> · defenderte</span>
       </div>
     </section>
 
@@ -157,6 +158,9 @@
         <button id="jump-button" class="action-button jump-button" type="button" aria-label="Saltar" title="Dar un salto">
           <span class="action-symbol" aria-hidden="true">↑</span><span>Saltar</span>
         </button>
+        <button id="attack-button" class="action-button attack-button" type="button" aria-label="Atacar al animal cercano" title="Atacar con el arma equipada">
+          <span class="action-symbol" aria-hidden="true">⚔</span><span>Atacar</span>
+        </button>
         <button id="dig-button" class="dig-button" type="button" aria-label="Escarbar para buscar una llave">
           <span class="paw" aria-hidden="true">✣</span><span class="action-label">Escarbar</span>
         </button>
@@ -184,6 +188,17 @@
       <p class="win-copy">Has encontrado todas las llaves y abierto el cofre. Que esta pequeña aldea te regale muchos momentos dulces.</p>
       <p class="editable-note">Este mensaje puede editarse para tu celebración.</p>
       <button id="reset-button" class="primary-button" type="button">Jugar de nuevo</button>
+    </div>
+  </dialog>
+
+  <dialog id="death-modal" class="win-modal death-modal" aria-labelledby="death-title" aria-describedby="death-copy">
+    <div class="paper">
+      <span class="confetti death-mark" aria-hidden="true">✦</span>
+      <p class="eyebrow">La noche puede esperar</p>
+      <h2 id="death-title">Pompompurin necesita descansar</h2>
+      <p id="death-copy" class="win-copy">Tu vida llegó a cero. Puedes volver a casa y continuar tu aventura desde el punto de partida.</p>
+      <p class="editable-note">Tus llaves, objetos y misiones se conservan.</p>
+      <button id="respawn-button" class="primary-button" type="button">Volver a casa</button>
     </div>
   </dialog>
 
