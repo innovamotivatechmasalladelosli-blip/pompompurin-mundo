@@ -19,6 +19,9 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
   const camera = new THREE.OrthographicCamera(-8, 8, 6, -6, 0.1, 900);
   camera.position.set(10, 12, 12);
   camera.lookAt(0, 0, 0);
+  const cameraTargetScratch = new THREE.Vector3();
+  const desiredCameraScratch = new THREE.Vector3();
+  const easedCameraScratch = new THREE.Vector3();
   let cameraHeight = 12;
 
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' });
@@ -60,6 +63,8 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
   let won = false;
   let chestOpened = false;
   let lastTime = 0;
+  let animationFrameId = 0;
+  let renderLoopRunning = false;
   let walkBlend = 0;
   let visualBaseY = 0;
   const minerLamp = new THREE.PointLight(0x9bd9cf, 1.45, 10, 2);
@@ -69,6 +74,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
   let lanternOwned = false;
   const held = { up: false, down: false, left: false, right: false };
   const analogMove = new THREE.Vector2();
+  const movementScratch = new THREE.Vector3();
   const colliders = [];
   const PLAYER_RADIUS = 0.52;
   const ROAD_WIDTH = 5.4;
@@ -2201,7 +2207,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     const horizontal = (held.right ? 1 : 0) - (held.left ? 1 : 0) + analogMove.x;
     const vertical = (held.down ? 1 : 0) - (held.up ? 1 : 0) + analogMove.y;
     // El joystick usa los ejes de pantalla; se convierten a la cámara isométrica.
-    return new THREE.Vector3(horizontal + vertical, 0, -horizontal + vertical);
+    return movementScratch.set(horizontal + vertical, 0, -horizontal + vertical);
   }
 
   function setMovementVector(x, y) {
@@ -3473,7 +3479,12 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
   window.addEventListener('keydown', e => onKey(e, true), { passive: false });
   window.addEventListener('keyup', e => onKey(e, false), { passive: false });
   window.addEventListener('blur', releaseMovement);
-  document.addEventListener('visibilitychange', () => { if (document.hidden) releaseMovement(); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      releaseMovement();
+      stopRenderLoop();
+    } else startRenderLoop();
+  });
   window.addEventListener('resize', updateRendererSize);
 
   makeGround();
@@ -3547,14 +3558,15 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
   });
 
   function animate(now = 0) {
-    requestAnimationFrame(animate);
+    if (!renderLoopRunning || document.hidden) { animationFrameId = 0; return; }
+    animationFrameId = requestAnimationFrame(animate);
     const dt = Math.min((now - lastTime) / 1000 || 0, 0.2); lastTime = now;
     updateEnvironment(dt, now);
     updateWaterMode(now);
     const movement = directionVector();
     const movementStrength = Math.min(1, movement.length());
     const moving = movementStrength > 0.05;
-    const direction = moving ? movement.clone().normalize() : movement;
+    const direction = moving ? movement.normalize() : movement;
     if (jumpElapsed < JUMP_DURATION) {
       jumpElapsed = Math.min(JUMP_DURATION, jumpElapsed + dt);
       const jumpProgress = jumpElapsed / JUMP_DURATION;
@@ -3705,20 +3717,32 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     const divingView = Boolean(activeLake && diving);
     waterMat.opacity = divingView ? 0.42 : 0.86;
     const targetCameraHeight = player.position.y + cameraHeight + (running && !mineMode ? 1.05 : 0) - (divingView ? 0.9 : 0);
-    const cameraTarget = new THREE.Vector3(focusX, player.position.y + (mineMode ? 0.3 : 0), focusZ);
-    let desired;
+    const cameraTarget = cameraTargetScratch.set(focusX, player.position.y + (mineMode ? 0.3 : 0), focusZ);
+    const desired = desiredCameraScratch;
     if (mineMode && activeMine?.tunnel) {
       const tangent = activeMine.tunnel.curve.getTangentAt(THREE.MathUtils.clamp(mineProgress / activeMine.tunnel.length, 0, 1));
-      desired = new THREE.Vector3(focusX - tangent.x * 3.3, targetCameraHeight, focusZ - tangent.z * 3.3);
-    } else desired = new THREE.Vector3(focusX + 10, targetCameraHeight, focusZ + 11);
-    const easedCamera = camera.position.clone().lerp(desired, 1 - Math.exp(-5.8 * dt));
+      desired.set(focusX - tangent.x * 3.3, targetCameraHeight, focusZ - tangent.z * 3.3);
+    } else desired.set(focusX + 10, targetCameraHeight, focusZ + 11);
+    const easedCamera = easedCameraScratch.copy(camera.position).lerp(desired, 1 - Math.exp(-5.8 * dt));
     camera.position.copy(mineMode || homeMode ? easedCamera : resolveCameraBoom(cameraTarget, easedCamera));
     camera.lookAt(cameraTarget);
     sun.position.set(player.position.x - 12, player.position.y + 20, player.position.z + 10);
     sun.target.position.copy(player.position);
     renderer.render(scene, camera);
   }
-  animate();
+  function startRenderLoop() {
+    if (renderLoopRunning || document.hidden) return;
+    renderLoopRunning = true;
+    lastTime = performance.now();
+    animationFrameId = requestAnimationFrame(animate);
+  }
+  function stopRenderLoop() {
+    renderLoopRunning = false;
+    if (animationFrameId) cancelAnimationFrame(animationFrameId);
+    animationFrameId = 0;
+    lastTime = 0;
+  }
+  startRenderLoop();
 
   return {
     move, dig, interact, talk, jump, attack, setRunning, setInputPaused, reset, setMovementVector, getState, getMapState, restoreState, socialAction, consumeFood, consumeWater,

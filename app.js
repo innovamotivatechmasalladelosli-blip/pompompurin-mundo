@@ -57,6 +57,7 @@ const worldClock = document.querySelector('#world-clock');
 const skyState = document.querySelector('#sky-state');
 const skyIcon = document.querySelector('#sky-icon');
 const weatherState = document.querySelector('#weather-state');
+const daylightMeter = document.querySelector('#daylight-meter');
 const saveMenu = document.querySelector('#save-menu');
 const saveStatus = document.querySelector('#save-status');
 const exportSaveButton = document.querySelector('#export-save-button');
@@ -100,6 +101,7 @@ let introFadeTimer = null;
 let joystickPointerId = null;
 let runButtonActive = false;
 let currentPromptType = 'dig';
+let lastDaylightBucket = -1;
 let mapRefreshInterval = 0;
 const heldDirections = new Set();
 const releaseTimers = new Map();
@@ -277,6 +279,15 @@ function updateEnvironment(state = {}) {
   if (worldClock && state.clock) worldClock.textContent = state.clock;
   if (skyState && state.sky) skyState.textContent = state.sky;
   if (skyIcon) skyIcon.textContent = state.sky === 'Noche' ? '☾' : state.sky === 'Amanecer' ? '◒' : state.sky === 'Atardecer' ? '◐' : '☼';
+  const daylight = Number(state.daylight);
+  if (daylightMeter && Number.isFinite(daylight)) {
+    const bucket = Math.round(Math.max(0, Math.min(1, daylight)) * 100);
+    if (bucket !== lastDaylightBucket) {
+      daylightMeter.style.setProperty('--daylight-level', String(bucket / 100));
+      daylightMeter.setAttribute('aria-valuenow', String(bucket));
+      lastDaylightBucket = bucket;
+    }
+  }
   if (weatherState && state.weather) {
     weatherState.textContent = state.weather;
     weatherState.classList.toggle('is-rain', state.weatherType === 'rain');
@@ -816,7 +827,11 @@ importSaveButton?.addEventListener('click', () => importSaveFile?.click());
 importSaveFile?.addEventListener('change', importSelectedSave);
 window.addEventListener('blur', stopAllMovement);
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) { stopAllMovement(); saveLocally(); }
+  if (document.hidden) {
+    stopAllMovement();
+    saveLocally();
+    soundKit.setSuspended(true);
+  } else soundKit.setSuspended(false);
 });
 window.addEventListener('pagehide', saveLocally);
 

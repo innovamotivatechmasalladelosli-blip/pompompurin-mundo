@@ -3,12 +3,13 @@ export function createSoundKit({ onChange = () => {} } = {}) {
   let context = null;
   let master = null;
   let enabled = true;
+  let suspended = false;
   let ambientNodes = [];
   let ambientTimer = 0;
   let stepFlip = false;
 
   function ensureContext() {
-    if (!enabled || !AudioContextClass) return null;
+    if (!enabled || suspended || !AudioContextClass) return null;
     try {
       if (!context) {
         context = new AudioContextClass();
@@ -38,7 +39,7 @@ export function createSoundKit({ onChange = () => {} } = {}) {
   }
 
   function startAmbience() {
-    if (!context || !enabled || ambientNodes.length) return;
+    if (!context || !enabled || suspended || ambientNodes.length) return;
     const now = context.currentTime;
     const bed = context.createBufferSource();
     bed.buffer = makeNoiseBuffer(2.4);
@@ -64,6 +65,11 @@ export function createSoundKit({ onChange = () => {} } = {}) {
     drone.connect(droneGain).connect(master); drone.start(now);
     ambientNodes.push(drone);
 
+    startAmbientTimer();
+  }
+
+  function startAmbientTimer() {
+    if (ambientTimer || !context || !enabled || suspended) return;
     ambientTimer = window.setInterval(() => {
       if (!enabled || !context) return;
       const note = [659.25, 783.99, 987.77, 1174.66][Math.floor(Math.random() * 4)];
@@ -89,6 +95,24 @@ export function createSoundKit({ onChange = () => {} } = {}) {
       if (context && master) master.gain.setTargetAtTime(0, context.currentTime, 0.05);
     }
     onChange(enabled);
+  }
+
+  function setSuspended(value) {
+    const next = Boolean(value);
+    if (suspended === next) return;
+    suspended = next;
+    if (suspended) {
+      window.clearInterval(ambientTimer); ambientTimer = 0;
+      if (context?.state === 'running') context.suspend().catch(() => {});
+      return;
+    }
+    if (!enabled || !context) return;
+    context.resume().then(() => {
+      if (!suspended && enabled) {
+        startAmbience();
+        startAmbientTimer();
+      }
+    }).catch(() => {});
   }
 
   function playTone(frequency, duration = 0.16, volume = 0.08, type = 'sine', delay = 0, bend = 0) {
@@ -196,6 +220,7 @@ export function createSoundKit({ onChange = () => {} } = {}) {
     unlock: () => { ensureContext(); },
     play,
     setEnabled,
+    setSuspended,
     isEnabled: () => enabled
   };
 }
