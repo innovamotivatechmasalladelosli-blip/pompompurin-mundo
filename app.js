@@ -86,6 +86,12 @@ const adventureQuestOutputs = {
   wood: document.querySelector('#adventure-wood'),
   water: document.querySelector('#adventure-water')
 };
+const storyOutputs = {
+  text: document.querySelector('#story-rumor-text'),
+  keys: document.querySelector('#story-keys'),
+  followers: document.querySelector('#story-followers'),
+  places: document.querySelector('#story-places')
+};
 const SAVE_KEY = 'pompompurin-world-save-v1';
 const DEFAULT_NEEDS = Object.freeze({ health: 100, hunger: 100, thirst: 100 });
 
@@ -186,6 +192,36 @@ function renderEconomy(state = {}) {
     }
   }
   const quest = state.quest;
+  const story = state.story;
+  if (storyOutputs.text || storyOutputs.keys) {
+    if (storyOutputs.text) {
+      storyOutputs.text.textContent = story?.heard
+        ? 'Tres llaves escondidas controlan la realidad. Cada una despierta un poder y llama a un compañero que decide seguirte.'
+        : 'Habla con los vecinos para escuchar el rumor de las tres llaves.';
+    }
+    if (storyOutputs.keys) {
+      storyOutputs.keys.replaceChildren();
+      (story?.keys || []).forEach(key => {
+        const item = document.createElement('div');
+        item.className = `story-key${key.found ? ' is-found' : ''}`;
+        const heading = document.createElement('strong');
+        heading.textContent = `${key.found ? '✦' : '○'} ${key.name}`;
+        const detail = document.createElement('span');
+        detail.textContent = `${key.power} ${key.followerJoined ? `${key.follower} te sigue.` : key.found ? `${key.follower} se unió.` : `Seguidor: ${key.follower}`}`;
+        item.append(heading, detail);
+        storyOutputs.keys.append(item);
+      });
+    }
+    if (storyOutputs.followers) {
+      storyOutputs.followers.textContent = story?.followers?.length
+        ? `Te siguen: ${story.followers.join(', ')}.`
+        : 'Aún nadie te sigue. Cada llave puede despertar un compañero.';
+    }
+    if (storyOutputs.places) {
+      const discovered = story?.discoveredPlaces || [];
+      storyOutputs.places.textContent = `Lugares descubiertos (${discovered.length}): ${discovered.join(' · ') || '—'}${story?.nextHint ? ` · ${story.nextHint}` : ''}`;
+    }
+  }
   if (!quest) return;
   const missionStatus = quest.stage >= quest.total ? 'Encargos completos' : !quest.accepted ? 'Misión disponible' : quest.complete ? 'Lista para entregar' : 'Misión en curso';
   if (adventureQuestOutputs.status) adventureQuestOutputs.status.textContent = missionStatus;

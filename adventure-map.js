@@ -324,10 +324,24 @@ export function drawAdventureMap(canvas, map, adventureLocation, mapStatus) {
     ctx.beginPath(); ctx.ellipse(p.x - rx * .12, p.y - ry * .1, rx * .62, ry * .58, -.22, .2, Math.PI * .92); ctx.stroke();
   });
 
+  const discoveredIds = new Set(map.discoveredPlaces || []);
+  const placesById = new Map((map.places || []).map(place => [place.id, place]));
+  const targetPlaceId = map.target?.placeId || '';
+  const roadLeadsToVisiblePlace = road => {
+    const horizontal = road.width >= road.depth;
+    return (map.places || []).some(place => {
+      if (!discoveredIds.has(place.id) && place.id !== targetPlaceId) return false;
+      if (place.id === 'aldea') return false;
+      const connectsHorizontally = horizontal && Math.abs(road.z - place.z) < 3 && Math.sign(road.x) === Math.sign(place.x);
+      const connectsVertically = !horizontal && Math.abs(road.x - place.x) < 3;
+      const edgeConnector = Math.abs(Math.abs(road.x) - 108) < 2 && Math.abs(road.z - place.z) < 45 && Math.sign(road.x) === Math.sign(place.x);
+      return connectsHorizontally || connectsVertically || edgeConnector;
+    });
+  };
   const visibleRoads = (map.roads || []).filter(road =>
     (Math.abs(road.x) < 2 && road.width < 8 && road.depth > 30) ||
     (Math.abs(road.z + 1) < 2 && road.depth < 8 && road.width > 50) ||
-    (Math.abs(road.x) > 120 && road.width > 30 && road.depth < 8)
+    (Math.abs(road.x) > 120 && road.width > 30 && road.depth < 8 && roadLeadsToVisiblePlace(road))
   );
   visibleRoads.forEach(road => {
     const p = point(road.x, road.z);

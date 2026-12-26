@@ -97,6 +97,11 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
   ];
   const chestSpot = new THREE.Vector3(0, 0, 8.6);
   const digZone = { x: 96, z: 120, label: 'Afloramiento del sendero' };
+  const KEY_POWERS = [
+    { id: 'raiz', name: 'Llave de la Raíz', power: 'La tierra y la roca ceden con un golpe menos al excavar y picar.' },
+    { id: 'marea', name: 'Llave de la Marea', power: 'Nadas más rápido y puedes bucear mucho más tiempo.' },
+    { id: 'eco', name: 'Llave del Eco', power: 'Saltas más alto y descubres lugares desde más lejos.' }
+  ];
   const merchantSpot = new THREE.Vector3(-18, 0, -12.95);
   const foodVendorSpot = new THREE.Vector3(-104.7, 0, -18.5);
   const lakeZones = [
@@ -106,7 +111,14 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
   ];
   const outlyingSettlements = [
     { id: 'fuenteclara', name: 'Fuenteclara', x: -188, z: -20, waterName: 'Manantial de las Luciérnagas' },
-    { id: 'mirador', name: 'Pradera del Mirador', x: 188, z: 62, waterName: 'Pozo del Mirador' }
+    { id: 'mirador', name: 'Pradera del Mirador', x: 188, z: 62, waterName: 'Pozo del Mirador' },
+    { id: 'puerto-bruma', name: 'Puerto Bruma', x: -235, z: 158, waterName: 'Manantial de la Bruma' },
+    { id: 'alto-pino', name: 'Alto Pino', x: 232, z: -128, waterName: 'Pozo de los Pinos' },
+    { id: 'vallequieto', name: 'Vallequieto', x: 238, z: 168, waterName: 'Fuente Quieta' }
+  ];
+  const PLACES = [
+    { id: 'aldea', name: 'Aldea de Pompompurin', x: 0, z: -1 },
+    ...outlyingSettlements
   ];
   const roadSegments = [];
   const addRoadSegment = (x, z, width, depth) => roadSegments.push({ x, z, width, depth });
@@ -126,10 +138,15 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
   });
   outlyingSettlements.forEach(({ x, z }) => {
     const side = Math.sign(x);
-    addRoadSegment(side * 148, z, 80, 3.6);
+    const edgeX = side * 108;
+    addRoadSegment((edgeX + x) * 0.5, z, Math.abs(x - edgeX), 3.6);
     addRoadSegment(x, z, 44, 3.6);
     addRoadSegment(x, z, 3.6, 44);
   });
+  // Conectores verticales en el borde del pueblo hacia los tres pueblos nuevos.
+  addRoadSegment(-108, 135, ROAD_WIDTH, 48);
+  addRoadSegment(108, 140, ROAD_WIDTH, 58);
+  addRoadSegment(108, -104, ROAD_WIDTH, 50);
   // Un ramal conecta la casa de Pompompurin y el pequeño barrio del sur con la avenida.
   addRoadSegment(-20, 109.5, 3.1, 11.5);
   addRoadSegment(-49.5, 121, 3.3, 34);
@@ -223,6 +240,10 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
   const inventory = { dirt: 0, stone: 0, crystal: 0, copperOre: 0, ironOre: 0, coal: 0, wood: 0, apple: 0, bread: 0, pudding: 0, water: 0 };
   let questStage = 0;
   let questAccepted = false;
+  let storyHeard = false;
+  const followersJoined = [false, false, false];
+  const FOLLOWER_NAMES = ['Mira', 'Rilo', 'Savia'];
+  let discoveredSettlements = ['aldea', 'fuenteclara', 'mirador'];
   let currentActionPrompt = '';
   let socialConversationOpen = false;
   let activeVillagerConversation = null;
@@ -430,6 +451,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
       color: feature.color || '#75827a',
       label: feature.label || '',
       fixed: Boolean(feature.fixed),
+      placeId: feature.placeId || '',
       ...(feature.remaining === undefined ? {} : { remaining: feature.remaining })
     };
     mapFeatures.push(entry);
@@ -798,7 +820,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
       fountainRipples.push({ ripple, phase: index * 1.55 + x * 0.03 });
     });
     waterSources.push({ id, name, x, z, interactionRadius: 1.34 });
-    addMapFeature({ id: `water-source-${id}`, kind: 'water-source', x, z, halfX: 1.42, halfZ: 1.42, color: '#72b7bd', label: name });
+    addMapFeature({ id: `water-source-${id}`, kind: 'water-source', x, z, halfX: 1.42, halfZ: 1.42, color: '#72b7bd', label: name, placeId: id });
   }
 
   function makeLamp(x, z, phase = 0, baseIntensity = 1.02) {
@@ -841,7 +863,8 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
       halfX: (width + 0.34) * scale * 0.5,
       halfZ: (depth + 0.34) * scale * 0.5,
       color: `#${Number(wallColor).toString(16).padStart(6, '0')}`,
-      label: profile.name || 'Casa'
+      label: profile.name || 'Casa',
+      placeId: profile.placeId || ''
     });
     const wallKey = Number(wallColor).toString(16);
     if (!houseWallMaterials.has(wallKey)) houseWallMaterials.set(wallKey, new THREE.MeshStandardMaterial({ color: wallColor, map: foliageTexture, roughness: 1, flatShading: true }));
@@ -1097,13 +1120,37 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
           { name: 'Cata', role: 'pescador', phase: 72, colors: { body: 0x688ca0, skin: 0xe6bb91, hair: 0x55453e, accent: 0xd5c279 } },
           { name: 'Nube', role: 'jardinera', phase: 96, colors: { body: 0x9c7b9a, skin: 0xd8aa88, hair: 0x4e4349, accent: 0xe2d0a2 } }
         ]
+      },
+      {
+        settlement: outlyingSettlements[2],
+        palette: [[0xb9c4b2, 0x5e7a7d], [0xd3b98a, 0x7d6a58], [0xaeb9a5, 0x687d86], [0xcbb59b, 0x826d63], [0xb3bfb0, 0x6e7f74], [0xd8c39b, 0x77615f]],
+        residents: [
+          { name: 'Iker', role: 'pescador', phase: 118, colors: { body: 0x5f8292, skin: 0xd9ad8c, hair: 0x403b38, accent: 0xd1b269 } },
+          { name: 'Bruma', role: 'jardinera', phase: 141, colors: { body: 0x7b8d7a, skin: 0xe6bb91, hair: 0x55453e, accent: 0xc7d3b5 } }
+        ]
+      },
+      {
+        settlement: outlyingSettlements[3],
+        palette: [[0xcbb89b, 0x61736d], [0xaeb7a2, 0x5c6d72], [0xd6bd8d, 0x7c6755], [0xb7b49e, 0x6d7a6d], [0xc9b295, 0x7a665d], [0xa9b5a8, 0x5f746b]],
+        residents: [
+          { name: 'Pino', role: 'guardabosques', phase: 164, colors: { body: 0x5f7466, skin: 0xdcb18d, hair: 0x473f3d, accent: 0xd9b8a0 } },
+          { name: 'Alba', role: 'apicultora', phase: 187, colors: { body: 0xc29a58, skin: 0xe8bd91, hair: 0x594c49, accent: 0x9aaa74 } }
+        ]
+      },
+      {
+        settlement: outlyingSettlements[4],
+        palette: [[0xd2c2a4, 0x746a63], [0xb7c0aa, 0x677b78], [0xcdbb9c, 0x7d6b5d], [0xbcc2ae, 0x6f7a68], [0xd0bfa3, 0x77615f], [0xaebba7, 0x5f746b]],
+        residents: [
+          { name: 'Quieta', role: 'panadera', phase: 210, colors: { body: 0xb58b6a, skin: 0xe7c39e, hair: 0x715a48, accent: 0xe6c36f } },
+          { name: 'Río', role: 'cartero', phase: 233, colors: { body: 0x7481a1, skin: 0xd9ae8a, hair: 0x594d4e, accent: 0xe0b99a } }
+        ]
       }
     ];
     layouts.forEach((layout, villageIndex) => {
       const settlement = layout.settlement;
       const { x, z } = settlement;
       settlements.push({ id: settlement.id, name: settlement.name, x, z });
-      addMapFeature({ id: `settlement-${settlement.id}`, kind: 'settlement', x, z, halfX: 6, halfZ: 6, color: villageIndex ? '#8da396' : '#b7a36f', label: settlement.name });
+      addMapFeature({ id: `settlement-${settlement.id}`, kind: 'settlement', x, z, halfX: 6, halfZ: 6, color: villageIndex ? '#8da396' : '#b7a36f', label: settlement.name, placeId: settlement.id });
       const plaza = addMesh(new THREE.CircleGeometry(5.9, 40), makeCobbleMaterial(11.8, 11.8), world, false);
       plaza.rotation.x = -Math.PI / 2; plaza.position.set(x, -0.028, z);
       const homes = [
@@ -1119,6 +1166,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
           : artisanType === 'carpenter' ? 'Carpintería del Mirador' : null;
         makeHouse(x + home.dx, z + home.dz, wall, roof, home.rotation, 1.02 + (index % 3) * 0.035, {
           id: `${settlement.id}-home-${index + 1}`, name: artisanName || `${settlement.name} · Casa ${index + 1}`,
+          placeId: settlement.id,
           shop: Boolean(artisanType), shopType: artisanType,
           awningColor: artisanType === 'blacksmith' ? 0x738b91 : artisanType === 'carpenter' ? 0x87936b : undefined,
           width: artisanType ? 3.92 : 3.38 + (index % 2) * 0.16, depth: 2.84, wallHeight: 2.0 + (index % 2) * 0.08,
@@ -1132,16 +1180,28 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
       makeBench(x + 8, z - 4.5, Math.PI, villageIndex ? 0x987858 : 0x856b53);
       [[-29, -29], [29, -29], [-29, 29], [29, 29]].forEach(([dx, dz], index) => makeTree(x + dx, z + dz, 0.82 + (index % 2) * 0.08));
       const route = { points: [[x - 22, z - 18], [x, z - 18], [x + 22, z - 18], [x + 22, z + 18], [x, z + 18], [x - 22, z + 18]] };
-      layout.residents.forEach((resident, index) => makeVillager(x - 22 + index * 5, z - 18, resident.colors, route, resident.phase, { name: resident.name, role: resident.role, favorite: villageIndex ? 'las vistas de la pradera' : 'la miel de azahar' }));
+      layout.residents.forEach((resident, index) => makeVillager(x - 22 + index * 5, z - 18, resident.colors, route, resident.phase, { name: resident.name, role: resident.role, placeId: settlement.id, favorite: villageIndex ? 'las vistas de la pradera' : 'la miel de azahar' }));
       if (villageIndex === 0) {
         makeVillager(x - 18, z + 11.3, { body: 0x627a84, skin: 0xd9ad8c, hair: 0x48413e, accent: 0xd1a15b },
           { points: [[x - 18, z + 11.3], [x - 17.7, z + 11.3], [x - 18, z + 11.55]] }, 12,
-          { name: 'Bruno', role: 'herrero', favorite: 'las vetas de cobre' });
+          { name: 'Bruno', role: 'herrero', placeId: settlement.id, favorite: 'las vetas de cobre' });
         makeWoodPile(x - 30, z + 12, 8, 'Leña de Fuenteclara');
+      } else if (villageIndex === 2) {
+        makeVillager(x - 18, z + 11.3, { body: 0xc78473, skin: 0xe8bd91, hair: 0x594c49, accent: 0xe6c36f },
+          { points: [[x - 18, z + 11.3], [x - 17.7, z + 11.3], [x - 18, z + 11.55]] }, 36,
+          { name: 'Marina', role: 'vendedor-comida', placeId: settlement.id, favorite: 'el pan de miel' });
+        makeWoodPile(x - 30, z + 12, 8, 'Leña de Puerto Bruma');
+      } else if (villageIndex === 4) {
+        makeVillager(x + 18, z + 11.3, { body: 0x8d765c, skin: 0xe6bd95, hair: 0x594842, accent: 0x9aa97d },
+          { points: [[x + 18, z + 11.3], [x + 18.3, z + 11.3], [x + 18, z + 11.55]] }, 48,
+          { name: 'Sela', role: 'carpintera', placeId: settlement.id, favorite: 'la madera de pino' });
+        makeWoodPile(x + 30, z + 12, 8, 'Leña de Vallequieto');
+      } else if (villageIndex === 3) {
+        makeWoodPile(x - 30, z + 12, 8, 'Leña de Alto Pino');
       } else {
         makeVillager(x + 18, z + 11.3, { body: 0x8d765c, skin: 0xe6bd95, hair: 0x594842, accent: 0x9aa97d },
           { points: [[x + 18, z + 11.3], [x + 18.3, z + 11.3], [x + 18, z + 11.55]] }, 24,
-          { name: 'Lina', role: 'carpintera', favorite: 'la madera de pino' });
+          { name: 'Lina', role: 'carpintera', placeId: settlement.id, favorite: 'la madera de pino' });
         makeWoodPile(x + 30, z + 12, 8, 'Leña del Mirador');
       }
     });
@@ -1228,6 +1288,9 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
       person, route: route.points, lengths, total: lengths.reduce((sum, length) => sum + length, 0),
       distance: phase, speed: baseSpeed, baseSpeed, phase, collider, armGroups, legGroups,
       name: profile.name || 'Aldeano', role: profile.role || 'vecino', activity: 'paseando',
+      placeId: profile.placeId || '',
+      followerIndex: profile.followerIndex,
+      group: person,
       favorite: profile.favorite || ['los atardeceres', 'el pan recién hecho', 'las flores silvestres', 'las luciérnagas'][Math.floor(phase) % 4],
       lastDialogueIndex: -1, lastAdviceIndex: -1, dialogueVisits: 0, pauseUntil: 0,
       thinkAt: worldTimeSeconds + 4 + (phase % 8), aiSeed: Math.floor(phase * 7.3), travelSign: 1
@@ -1315,9 +1378,121 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     makeVillager(foodVendorSpot.x, foodVendorSpot.z, { body: 0xc78473, skin: 0xe8bd91, hair: 0x594c49, accent: 0xe6c36f }, { points: [[foodVendorSpot.x, foodVendorSpot.z], [foodVendorSpot.x, foodVendorSpot.z + 0.65], [foodVendorSpot.x, foodVendorSpot.z]] }, 3, { name: 'Tita Miel', role: 'vendedor-comida' });
   }
 
+  function makeFollowers() {
+    const spots = [[-8, -14], [10, -14], [0, 18]];
+    const palettes = [
+      { body: 0x8a6d8f, skin: 0xe8bd91, hair: 0x4c3a3a, accent: 0xe6c36f },
+      { body: 0x5f8292, skin: 0xd9ad8c, hair: 0x403b38, accent: 0xd1b269 },
+      { body: 0x7b9a74, skin: 0xdcb18d, hair: 0x594c49, accent: 0xe2d0a2 }
+    ];
+    spots.forEach(([x, z], index) => {
+      makeVillager(x, z, palettes[index], { points: [[x, z], [x + 3, z + 2], [x - 2, z + 4]] }, 260 + index * 37, {
+        name: FOLLOWER_NAMES[index], role: 'companero', favorite: 'las historias del camino', followerIndex: index, placeId: 'aldea'
+      });
+    });
+  }
+
+  function refreshFollowers() {
+    villagers.forEach(villager => {
+      if (villager.followerIndex === undefined) return;
+      const joined = Boolean(followersJoined[villager.followerIndex]);
+      villager.group.visible = joined;
+      villager.collider.active = joined;
+      if (joined) villager.activity = 'siguiendo a Pompompurin';
+    });
+  }
+
+  function updateFollowers(dt) {
+    if (socialConversationOpen || inputPaused || homeMode || mineMode) return;
+    const offsets = [[-1.5, 1.4], [1.5, 1.4], [0, 2.4]];
+    villagers.forEach(villager => {
+      const index = villager.followerIndex;
+      if (index === undefined || !followersJoined[index]) return;
+      const [ox, oz] = offsets[index];
+      const targetX = player.position.x + ox;
+      const targetZ = player.position.z + oz;
+      const dx = targetX - villager.person.position.x;
+      const dz = targetZ - villager.person.position.z;
+      const distance = Math.hypot(dx, dz);
+      if (distance > 0.35) {
+        if (distance > 14) {
+          const px = targetX; const pz = targetZ;
+          if (!isPositionBlocked(px, pz, getMountainHeightAt(px, pz))) {
+            villager.person.position.set(px, getMountainHeightAt(px, pz), pz);
+          }
+        } else {
+        const speed = Math.min(6.4, 1.1 + distance * 0.8);
+        const step = Math.min(distance, speed * dt);
+        const stepX = dx / distance * step;
+        const stepZ = dz / distance * step;
+        const nextX = villager.person.position.x + stepX;
+        const nextZ = villager.person.position.z + stepZ;
+        const canGo = (px, pz) => !isPositionBlocked(px, pz, getMountainHeightAt(px, pz));
+        if (canGo(nextX, nextZ)) villager.person.position.set(nextX, getMountainHeightAt(nextX, nextZ), nextZ);
+        else if (canGo(nextX, villager.person.position.z)) villager.person.position.set(nextX, getMountainHeightAt(nextX, villager.person.position.z), villager.person.position.z);
+        else if (canGo(villager.person.position.x, nextZ)) villager.person.position.set(villager.person.position.x, getMountainHeightAt(villager.person.position.x, nextZ), nextZ);
+        villager.person.rotation.y = Math.atan2(dx, dz);
+        const stride = reduceMotion ? 0 : Math.sin(worldTimeSeconds * 9 + index * 1.7) * 0.34;
+        villager.armGroups.forEach(({ arm, side }) => { arm.rotation.x = stride * side * 0.7; });
+        villager.legGroups.forEach(({ leg, side }) => { leg.rotation.x = -stride * side * 0.62; });
+        }
+      }
+      villager.collider.x = villager.person.position.x;
+      villager.collider.z = villager.person.position.z;
+      villager.collider.groundY = villager.person.position.y;
+    });
+  }
+
+  function discoveryRadius() {
+    return keysFound[2] ? 78 : 56;
+  }
+
+  function updateDiscoveredPlaces() {
+    if (mineMode || homeMode) return;
+    const radius = discoveryRadius();
+    let changed = false;
+    PLACES.forEach(place => {
+      if (discoveredSettlements.includes(place.id)) return;
+      if (Math.hypot(player.position.x - place.x, player.position.z - place.z) <= radius) {
+        discoveredSettlements.push(place.id);
+        changed = true;
+        onStatus(`Descubriste ${place.name}. Ahora aparecerá en tu mapa.`);
+        onSound('key');
+      }
+    });
+    if (changed) notifyEconomy();
+  }
+
+  function hearStoryRumor() {
+    if (storyHeard) return false;
+    storyHeard = true;
+    onSound('key');
+    onStatus('Escuchaste el rumor de las Tres Llaves: cada una despierta un poder y cambia la realidad de la aldea.');
+    notifyEconomy();
+    return true;
+  }
+
+  function getStoryState() {
+    const found = keysFound.filter(Boolean).length;
+    return {
+      heard: storyHeard,
+      keys: KEY_POWERS.map((key, index) => ({ ...key, found: keysFound[index], follower: FOLLOWER_NAMES[index], followerJoined: followersJoined[index] })),
+      followers: FOLLOWER_NAMES.filter((_, index) => followersJoined[index]),
+      discoveredPlaces: PLACES.filter(place => discoveredSettlements.includes(place.id)).map(place => place.name),
+      undiscoveredCount: PLACES.length - discoveredSettlements.length,
+      nextHint: !storyHeard
+        ? 'Habla con los vecinos para escuchar el rumor de las tres llaves.'
+        : found === 0 ? 'El rumor habla de una llave que afloja la tierra; busca brillos cerca de la plaza.'
+        : found === 1 ? 'Mira ya te sigue. El rumor sigue hacia el agua: la segunda llave duerme cerca de una laguna.'
+        : found === 2 ? 'Rilo ya te acompaña. La última llave escucha desde lo alto: explora cerca de los pinos y las cuevas.'
+        : 'Las tres llaves cantan juntas. Vuelve al cofre de la plaza para abrir la realidad… con cuidado.'
+    };
+  }
+
   function updateVillagers(dt) {
     if (socialConversationOpen || inputPaused) return;
     villagers.forEach(villager => {
+      if (villager.followerIndex !== undefined) return;
       if (worldTimeSeconds >= villager.thinkAt) {
         const gameMinutes = (360 + worldTimeSeconds * 3) % 1440;
         const hour = gameMinutes / 60;
@@ -1646,9 +1821,9 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     if (!activeLake) return false;
     diving = !diving;
     if (diving) {
-      diveUntil = performance.now() + DIVE_DURATION_MS;
+      diveUntil = performance.now() + (keysFound[1] ? DIVE_DURATION_MS * 1.9 : DIVE_DURATION_MS);
       onSound('dive');
-      onStatus('Te sumerges en el lago. Pulsa otra vez para subir.');
+      onStatus(keysFound[1] ? 'La Llave de la Marea te deja bucear mucho más tiempo. Pulsa otra vez para subir.' : 'Te sumerges en el lago. Pulsa otra vez para subir.');
     } else {
       onSound('surface');
       onStatus('Volviste a la superficie.');
@@ -2336,7 +2511,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     onEconomy({
       coins, toolTier, toolName, inventory: { ...inventory }, quest: getQuestState(),
       backpackOwned, capacity: getCarryCapacity(), used: getInventoryUsed(), missions: getMissionStates(),
-      weaponTier, accessoryTier, homeLevel
+      weaponTier, accessoryTier, homeLevel, story: getStoryState()
     });
   }
 
@@ -2357,7 +2532,10 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     });
     if (keysFound.every(Boolean) && !chestOpened) candidates.push({ type: 'chest', distance: player.position.distanceTo(chestSpot) });
     caves.forEach(cave => candidates.push({ type: 'cave', cave, distance: Math.hypot(player.position.x - cave.x, player.position.z - cave.z) }));
-    villagers.forEach(villager => candidates.push({ type: 'villager', villager, distance: Math.hypot(player.position.x - villager.person.position.x, player.position.z - villager.person.position.z) }));
+    villagers.forEach(villager => {
+      if (villager.followerIndex !== undefined && !followersJoined[villager.followerIndex]) return;
+      candidates.push({ type: 'villager', villager, distance: Math.hypot(player.position.x - villager.person.position.x, player.position.z - villager.person.position.z) });
+    });
     miningSites.forEach(site => {
       if (!site.tunnel) return;
       candidates.push({ type: 'mine', site, progress: 0, distance: Math.hypot(player.position.x - site.tunnel.start.x, player.position.z - site.tunnel.start.z) });
@@ -2712,7 +2890,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     const givesOre = (yielded + 1) % 2 === 0;
     const neededSlots = givesOre ? 2 : 1;
     if (getInventoryUsed() + neededSlots > getCarryCapacity()) { onStatus('La mochila necesita espacio para piedra y mineral. Entrega materiales o amplíala con Lina.'); return true; }
-    const required = toolTier >= 3 ? 1 : toolTier >= 2 ? 2 : 4;
+    const required = Math.max(1, (toolTier >= 3 ? 1 : toolTier >= 2 ? 2 : 4) - (keysFound[0] ? 1 : 0));
     site.hits += 1;
     if (site.hits >= required) {
       inventory.stone += 1;
@@ -2757,7 +2935,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     if (!site) { onStatus('Ya excavaste muchos puntos. Explora una zona nueva o busca una cueva.'); return; }
     if (site.phase === 'depleted') { onStatus('Este afloramiento ya se agotó. Busca otra zona de tierra.'); return; }
     if (site.phase === 'soil') {
-      const required = toolTier >= 1 ? 2 : 4;
+      const required = Math.max(1, (toolTier >= 1 ? 2 : 4) - (keysFound[0] ? 1 : 0));
       if (site.hits >= required - 1 && getInventoryUsed() >= getCarryCapacity()) { onStatus('La mochila está llena. Entrega materiales o compra una mochila antes de seguir excavando.'); return; }
       site.hits += 1;
       if (site.hits >= required) {
@@ -2781,6 +2959,8 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
   function openMerchant(villager) {
     const quest = getQuestState();
     const hasQuest = quest.stage < quest.total;
+    hearStoryRumor();
+    const rumorText = 'Dicen que hay tres llaves para controlar la realidad: la de la Raíz afloja tierra y roca, la de la Marea deja nadar y bucear mejor, y la del Eco hace saltar alto y descubrir lugares lejanos. Quien las reúne despierta un poder por cada llave… y alguien del pueblo decide seguirle.';
     const text = !hasQuest
       ? '¡Has completado los encargos del pueblo! Sigue explorando y visita a Lina o Bruno para mejorar tu equipo.'
       : !quest.accepted
@@ -2788,6 +2968,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
         : quest.complete
           ? '¡Qué bien! Ya reuniste lo necesario. Entrégamelo para cobrar; también tengo herramientas sencillas.'
           : `${quest.title}: ${quest.step} Llevas ${quest.progress}.`;
+    const fullText = `${rumorText} ${text}`;
     const missionActions = !hasQuest ? [] : !quest.accepted
       ? [{ id: 'accept-quest', label: `Aceptar misión · ${quest.title}`, primary: true }]
       : quest.complete
@@ -2801,7 +2982,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
       { id: 'buy-accessory:charm', label: accessoryTier >= 2 ? 'Amuleto protector · ya lo tienes' : 'Comprar amuleto protector · 18 monedas', disabled: accessoryTier >= 2 || accessoryTier < 1 || coins < 18 },
       { id: 'close', label: 'Cerrar' }
     ];
-    showConversation({ speaker: `${villager.name} · Comerciante`, text, actions });
+    showConversation({ speaker: `${villager.name} · Comerciante`, text: fullText, actions });
   }
 
   function canPayRecipe(cost) {
@@ -2910,6 +3091,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
   }
 
   function openVillager(villager) {
+    hearStoryRumor();
     const gameMinutes = (360 + worldTimeSeconds * 3) % 1440;
     const hour = gameMinutes / 60;
     const roleLines = {
@@ -2934,7 +3116,11 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     villager.dialogueVisits += 1;
     const line = lines[lineIndex].replaceAll('{name}', villager.name).replaceAll('{favorite}', villager.favorite);
     activeVillagerConversation = villager;
-    showConversation({ speaker: `${villager.name} · ${villager.activity}`, text: line, actions: [
+    const isFollower = villager.followerIndex !== undefined && followersJoined[villager.followerIndex];
+    const storyLine = isFollower
+      ? `Te sigo desde que ${KEY_POWERS[villager.followerIndex].name} despertó. El rumor dice que quien reúna las tres podrá cambiar la realidad de la aldea.`
+      : '¿Escuchaste el rumor? Tres llaves escondidas controlan la realidad: una afloja la tierra, otra manda en el agua y la tercera escucha desde lo alto.';
+    showConversation({ speaker: `${villager.name} · ${villager.activity}`, text: `${storyLine} ${line}`, actions: [
       { id: 'ask-village', label: 'Pedir un consejo' },
       { id: 'ask-weather', label: 'Preguntar por el clima' },
       { id: 'close', label: 'Despedirse' }
@@ -2955,8 +3141,14 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
       if (target.type === 'home') { openHome(); return true; }
       if (target.type === 'key') {
         keysFound[target.index] = true;
+        storyHeard = true;
+        followersJoined[target.index] = true;
+        refreshFollowers();
         const count = keysFound.filter(Boolean).length;
         onSound('key'); onProgress(count);
+        const keyInfo = KEY_POWERS[target.index];
+        onStatus(`${keyInfo.name}: ${keyInfo.power} ${FOLLOWER_NAMES[target.index]} decidió acompañarte.`);
+        notifyEconomy();
         if (count === 3) {
           const chest = markers.find(marker => marker.kind === 'chest');
           if (chest) { chest.group.visible = true; chest.group.scale.setScalar(0.08); chest.collider.active = true; chestAppearedAt = performance.now(); }
@@ -2989,6 +3181,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
   function talk() {
     if (won || inputPaused || socialConversationOpen) return false;
     const villager = villagers
+      .filter(entry => entry.followerIndex === undefined || followersJoined[entry.followerIndex])
       .map(entry => ({ entry, distance: Math.hypot(player.position.x - entry.person.position.x, player.position.z - entry.person.position.z) }))
       .filter(candidate => candidate.distance <= 3.1)
       .sort((a, b) => a.distance - b.distance)[0]?.entry;
@@ -3248,6 +3441,13 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
 
   function getMapState() {
     const quest = getQuestState();
+    const isDiscovered = placeId => !placeId || placeId === 'aldea' || discoveredSettlements.includes(placeId);
+    const visibleSettlements = settlements.filter(settlement => discoveredSettlements.includes(settlement.id));
+    const visibleFeatures = mapFeatures.filter(feature => !feature.hidden && isDiscovered(feature.placeId));
+    const targetPlaceId = quest.target?.placeId || '';
+    const includeTargetSettlement = targetPlaceId && !discoveredSettlements.includes(targetPlaceId)
+      ? settlements.filter(settlement => settlement.id === targetPlaceId)
+      : [];
     return {
       player: {
         x: player.position.x,
@@ -3255,7 +3455,11 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
         rotation: player.rotation.y
       },
       target: quest.target,
-      settlements: settlements.map(settlement => ({ ...settlement })),
+      settlements: [...visibleSettlements, ...includeTargetSettlement].map(settlement => ({ ...settlement })),
+      discoveredPlaces: PLACES.filter(place => discoveredSettlements.includes(place.id)).map(place => place.id),
+      places: PLACES.map(place => ({ ...place, discovered: discoveredSettlements.includes(place.id) })),
+      discoveryRadius: discoveryRadius(),
+      story: getStoryState(),
       roads: roadSegments.map(road => ({ ...road })),
       mountains: mountainMapPoints.map(mountain => ({ ...mountain })),
       trails: mountainTrails.map(trail => ({ points: trail.samples.map(point => ({ x: point.x, z: point.z })) })),
@@ -3270,8 +3474,8 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
         }) : []
       })),
       features: [
-        ...mapFeatures.filter(feature => !feature.hidden).map(feature => ({ ...feature })),
-        ...villagers.map(villager => ({
+        ...visibleFeatures.map(feature => ({ ...feature })),
+        ...villagers.filter(villager => isDiscovered(villager.placeId) && (villager.followerIndex === undefined || followersJoined[villager.followerIndex])).map(villager => ({
           id: `person-${villager.name}`, kind: 'person', x: villager.person.position.x, z: villager.person.position.z,
           rotation: villager.person.rotation.y, halfX: 0.24, halfZ: 0.24, color: '#8b8375', label: villager.name
         }))
@@ -3305,6 +3509,9 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
       inventory: { ...inventory },
       questStage,
       questAccepted,
+      storyHeard,
+      followersJoined: [...followersJoined],
+      discoveredSettlements: [...discoveredSettlements],
       lanternOwned,
       weaponTier,
       accessoryTier,
@@ -3387,6 +3594,22 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     caves.forEach((cave, index) => { cave.resourceTaken = Boolean(state.caveResources?.[index]); });
     woodPiles.forEach((pile, index) => setWoodPileRemaining(pile, Array.isArray(state.woodPiles) ? state.woodPiles[index] ?? pile.total : pile.total));
     flags.forEach((found, i) => { keysFound[i] = found; });
+    const savedFollowers = Array.isArray(state.followersJoined) ? state.followersJoined : null;
+    followersJoined.forEach((_, index) => {
+      followersJoined[index] = savedFollowers ? Boolean(savedFollowers[index]) : Boolean(flags[index]);
+    });
+    storyHeard = Object.prototype.hasOwnProperty.call(state, 'storyHeard') ? Boolean(state.storyHeard) : flags.some(Boolean);
+    const savedDiscovered = Array.isArray(state.discoveredSettlements)
+      ? state.discoveredSettlements.filter(id => PLACES.some(place => place.id === id))
+      : [];
+    discoveredSettlements = [...new Set(['aldea', 'fuenteclara', 'mirador', ...savedDiscovered])];
+    const restoreRadius = flags[2] ? 78 : 56;
+    PLACES.forEach(place => {
+      if (!discoveredSettlements.includes(place.id) && Math.hypot(x - place.x, z - place.z) <= restoreRadius) {
+        discoveredSettlements.push(place.id);
+      }
+    });
+    refreshFollowers();
     won = Boolean(state.won) && flags.every(Boolean);
     chestOpened = Boolean(state.chestOpened) && won;
     chestAppearedAt = 0;
@@ -3412,7 +3635,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     if (weather.type !== 'clear' && weather.until <= worldTimeSeconds) weather = { type: 'clear', nextAt: worldTimeSeconds + 68, until: 0, x: 0, z: 0, seed: weather.seed + 1 };
     activeLake = null; diving = false; diveUntil = 0; swimBlend = 0; diveBlend = 0;
     updateWaterMode(performance.now());
-    if (Boolean(state.diving) && activeLake) { diving = true; diveUntil = performance.now() + DIVE_DURATION_MS; }
+    if (Boolean(state.diving) && activeLake) { diving = true; diveUntil = performance.now() + (flags[1] ? DIVE_DURATION_MS * 1.9 : DIVE_DURATION_MS); }
     onProgress(flags.filter(Boolean).length);
     notifyWaterState();
     notifyEconomy(); currentActionPrompt = ''; updateActionPrompt();
@@ -3438,6 +3661,10 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     currentSpeed = 0;
     notifyWaterState();
     keysFound.fill(false); won = false; chestOpened = false;
+    storyHeard = false;
+    followersJoined.fill(false);
+    discoveredSettlements = ['aldea', 'fuenteclara', 'mirador'];
+    refreshFollowers();
     coins = 0; toolTier = 0; backpackOwned = false;
     weaponTier = 0; accessoryTier = 0; homeLevel = 0; buildHomeInterior();
     Object.keys(inventory).forEach(key => { inventory[key] = 0; });
@@ -3501,6 +3728,8 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
   makePompomHome();
   makeOutlyingVillages();
   populateVillageLife();
+  makeFollowers();
+  refreshFollowers();
   lakeZones.forEach(lake => makeLake(lake));
   makeFootRipplePool();
   weatherVisuals = makeWeatherVisuals();
@@ -3570,10 +3799,10 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     if (jumpElapsed < JUMP_DURATION) {
       jumpElapsed = Math.min(JUMP_DURATION, jumpElapsed + dt);
       const jumpProgress = jumpElapsed / JUMP_DURATION;
-      jumpHeight = Math.sin(Math.PI * jumpProgress) * JUMP_HEIGHT;
+      jumpHeight = Math.sin(Math.PI * jumpProgress) * JUMP_HEIGHT * (keysFound[2] ? 1.45 : 1);
       if (jumpProgress >= 1) jumpHeight = 0;
     }
-    const targetSpeed = moving && !won ? (activeLake ? (diving ? 1.65 : 2.45) : running ? 6.15 + (accessoryTier >= 1 ? 0.45 : 0) : 3.7 + (accessoryTier >= 1 ? 0.35 : 0)) : 0;
+    const targetSpeed = moving && !won ? (activeLake ? (diving ? 1.65 : 2.45) * (keysFound[1] ? 1.45 : 1) : running ? 6.15 + (accessoryTier >= 1 ? 0.45 : 0) : 3.7 + (accessoryTier >= 1 ? 0.35 : 0)) : 0;
     currentSpeed = THREE.MathUtils.damp(currentSpeed, targetSpeed, moving ? 7.5 : 10, dt);
     if (moving && !won) {
       movePlayerBy(direction.x * currentSpeed * dt * movementStrength, direction.z * currentSpeed * dt * movementStrength);
@@ -3583,6 +3812,8 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     updateWaterMode(now);
     if (now >= nextPromptAt) { updateActionPrompt(); nextPromptAt = now + 360; }
     updateVillagers(dt);
+    updateFollowers(dt);
+    updateDiscoveredPlaces();
     updateMountainAnimals(dt, now);
     if (moving && !won && activeLake && !diving) {
       stepClock += dt;
