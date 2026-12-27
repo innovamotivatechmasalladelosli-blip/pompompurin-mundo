@@ -1489,6 +1489,77 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     };
   }
 
+  function getCurrentPlace() {
+    let nearest = PLACES[0];
+    let nearestDistance = Infinity;
+    PLACES.forEach(place => {
+      const distance = Math.hypot(player.position.x - place.x, player.position.z - place.z);
+      if (distance < nearestDistance) { nearest = place; nearestDistance = distance; }
+    });
+    return nearestDistance <= 56 ? nearest : PLACES[0];
+  }
+
+  const FOLLOWER_PLACE_LINES = {
+    aldea: {
+      mira: ['La plaza es un buen lugar para empezar: escucha el rumor y sigue los brillos cerca de la fuente.', 'Desde aquí salen los caminos a Fuenteclara y al Mirador. Elige uno y descubre un pueblo nuevo.'],
+      rilo: ['Las lagunas del este y el oeste están cerca de la aldea. Con la Marea nadarás mucho más rápido.', 'La fuente de la plaza siempre tiene agua fresca si necesitas llenar la cantimplora.'],
+      savia: ['Los senderos en espiral suben a las montañas; desde arriba se descubren pueblos a lo lejos.', 'La casa amarilla del sur es de Pompompurin. Su puerta marca el camino de vuelta a casa.']
+    },
+    fuenteclara: {
+      mira: ['En Fuenteclara está Bruno, el herrero. Lleva cobre y carbón de las galerías para forjar mejores picos.', 'El Manantial de las Luciérnagas está en el centro de la plaza: agua gratis para el camino.'],
+      rilo: ['Nara cuida las abejas y Teo patrulla el bosque. Fuenteclara es tranquila, ideal para descansar.', 'Hay leña junto al taller de Bruno; puede servirte para fabricar herramientas.'],
+      savia: ['Desde Fuenteclara, el camino vuelve a la aldea. Las luciérnagas del manantial brillan al anochecer.', 'Las abejas de Nara vuelan entre los prados; por aquí todo huele a miel.']
+    },
+    mirador: {
+      mira: ['En el Mirador, Lina puede armarte la pala o coser la mochila grande. Pide madera en el aserradero.', 'Cata pesca en las lagunas y Nube cuida los jardines de la pradera.'],
+      rilo: ['El Pozo del Mirador tiene agua para llenar la cantimplora antes de seguir explorando.', 'Desde la pradera se ven las montañas del este; el aire huele a pino y hierba alta.'],
+      savia: ['La pradera del Mirador es perfecta para saltar y ver el valle desde lejos con el Eco.', 'Nube dice que las flores se abren mejor cuando la pradera amanece despejada.']
+    },
+    'puerto-bruma': {
+      mira: ['Marina, la cocinera de Puerto Bruma, prepara pan de miel que ayuda a recuperar vida en los viajes largos.', 'Iker pesca cerca del manantial y Bruma cuida el jardín brumoso de la plaza.'],
+      rilo: ['El Manantial de la Bruma está en la plaza de Puerto Bruma. Llena agua aquí antes de cruzar el valle.', 'La bruma baja del mar en las mañanas; sigue el camino de piedra para no perderte.'],
+      savia: ['Puerto Bruma es el pueblo más apartado del suroeste. Si llegaste hasta aquí, el mapa ya te conoce.', 'Desde la plaza se oye el agua de la Bruma; es un buen sitio para descansar un rato.']
+    },
+    'alto-pino': {
+      mira: ['Alto Pino está entre pinos altos y cuevas. Pino patrulla el bosque y Alba cuida las colmenas.', 'Hay leña junto a las casas de Alto Pino; llévala a un taller para fabricar herramientas.'],
+      rilo: ['El Pozo de los Pinos tiene agua fresca. Con la Marea llegarás aquí nadando más rápido por las lagunas.', 'Las montañas de Alto Pino guardan cuevas: entra por los senderos en espiral.'],
+      savia: ['Entre los pinos de Alto Pino se escucha el Eco mejor que en ningún otro pueblo.', 'Alba dice que las abejas de aquí prefieren las flores altas, cerca de las copas.']
+    },
+    vallequieto: {
+      mira: ['En Vallequieto, Sela es carpintera: puede armarte la pala y la mochila de viaje.', 'Quieta hornea pan y Río lleva las cartas; es el pueblo más tranquilo del valle.'],
+      rilo: ['La Fuente Quieta está en la plaza de Vallequieto. Su agua es calma y siempre está fresca.', 'Desde Vallequieto, el camino del este regresa a la aldea siguiendo las farolas.'],
+      savia: ['Vallequieto huele a pan recién hecho y madera de pino. Sela guarda leña junto a su taller.', 'Río dice que las cartas llegan a todos los pueblos si se sigue el camino de piedra.']
+    }
+  };
+
+  function getFollowerPlaceLine(villager) {
+    const place = getCurrentPlace();
+    const key = FOLLOWER_NAMES[villager.followerIndex]?.toLowerCase();
+    const lines = FOLLOWER_PLACE_LINES[place.id]?.[key] || FOLLOWER_PLACE_LINES.aldea[key] || [];
+    if (!lines.length) return '';
+    const index = Math.abs(Math.floor(worldTimeSeconds / 7 + villager.aiSeed + villager.dialogueVisits)) % lines.length;
+    const rawLine = lines[index];
+    const firstWord = rawLine.split(' ')[0].replace(/[^A-Za-zÁÉÍÓÚÜÑáéíóúüñ]/g, '');
+    const properNouns = ['Marina', 'Iker', 'Bruma', 'Bruno', 'Nara', 'Teo', 'Lina', 'Cata', 'Nube', 'Pino', 'Alba', 'Sela', 'Quieta', 'Río', 'Fuenteclara', 'Puerto', 'Alto', 'Vallequieto', 'Mirador'];
+    const loweredFirst = properNouns.includes(firstWord) ? rawLine : `${rawLine.charAt(0).toLowerCase()}${rawLine.slice(1)}`;
+    return `${place.id === 'aldea' ? 'En la aldea' : `Aquí en ${place.name}`}, ${loweredFirst}`;
+  }
+
+  function getFollowerHint(villager) {
+    const story = getStoryState();
+    const place = getCurrentPlace();
+    const quest = getQuestState();
+    const placeHint = place.id === 'aldea'
+      ? 'La plaza y la fuente son el mejor punto para orientarte antes de salir por un camino.'
+      : `En ${place.name} hay agua en ${place.waterName || 'la plaza del pueblo'} y vecinos que pueden ayudarte.`;
+    const questHint = quest.target?.label
+      ? `Tu destino ahora es ${quest.target.label}; sigue la marca dorada en el mapa.`
+      : !quest.accepted && quest.stage < quest.total
+        ? 'Acepta un encargo con Don Tacho en la aldea para tener un destino claro en el mapa.'
+        : 'Sin encargo pendiente, explora y descubre los pueblos que faltan en tu mapa.';
+    return `${placeHint} ${story.nextHint} ${questHint}`;
+  }
+
   function updateVillagers(dt) {
     if (socialConversationOpen || inputPaused) return;
     villagers.forEach(villager => {
@@ -3117,8 +3188,9 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     const line = lines[lineIndex].replaceAll('{name}', villager.name).replaceAll('{favorite}', villager.favorite);
     activeVillagerConversation = villager;
     const isFollower = villager.followerIndex !== undefined && followersJoined[villager.followerIndex];
+    const placeLine = isFollower ? getFollowerPlaceLine(villager) : '';
     const storyLine = isFollower
-      ? `Te sigo desde que ${KEY_POWERS[villager.followerIndex].name} despertó. El rumor dice que quien reúna las tres podrá cambiar la realidad de la aldea.`
+      ? `Te sigo desde que ${KEY_POWERS[villager.followerIndex].name} despertó.${placeLine ? ` ${placeLine}` : ''} El rumor dice que quien reúna las tres podrá cambiar la realidad de la aldea.`
       : '¿Escuchaste el rumor? Tres llaves escondidas controlan la realidad: una afloja la tierra, otra manda en el agua y la tercera escucha desde lo alto.';
     showConversation({ speaker: `${villager.name} · ${villager.activity}`, text: `${storyLine} ${line}`, actions: [
       { id: 'ask-village', label: 'Pedir un consejo' },
@@ -3272,6 +3344,10 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     }
     if (actionId === 'ask-village' && activeVillagerConversation) {
       const villager = activeVillagerConversation;
+      if (villager.followerIndex !== undefined && followersJoined[villager.followerIndex]) {
+        showConversation({ speaker: `${villager.name} · consejo`, text: getFollowerHint(villager), actions: [{ id: 'ask-village', label: 'Otro consejo' }, { id: 'close', label: 'Gracias' }] });
+        return true;
+      }
       const advice = {
         jardinera: ['Para llegar a las cimas, busca los senderos en espiral; son anchos y se pueden subir caminando.', 'Los manantiales están junto a los pueblos. El agua ocupa espacio en la mochila, así que bebe cuando lo necesites.', 'Abre Aventura para ver las rutas entre la plaza, Fuenteclara y el Mirador.'],
         cartero: ['La casa amarilla de Pompompurin está al sur; la avenida de piedra te trae de vuelta a la plaza.', 'Los dos pueblos nuevos están al final de los caminos del oeste y del este.', 'Busca las farolas al anochecer; señalan cruces y plazas.'],
