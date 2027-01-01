@@ -33,6 +33,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.06;
+  const MAX_ANISO = Math.min(renderer.capabilities.getMaxAnisotropy(), 8);
 
   const ambient = new THREE.HemisphereLight(0xc4d2f2, 0x344a57, 1.35);
   scene.add(ambient);
@@ -66,6 +67,8 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
   let animationFrameId = 0;
   let renderLoopRunning = false;
   let walkBlend = 0;
+  let walkPhase = 0;
+  let playerYaw = 0;
   let visualBaseY = 0;
   const minerLamp = new THREE.PointLight(0x9bd9cf, 1.45, 10, 2);
   minerLamp.position.set(0, 2.25, 0);
@@ -264,11 +267,13 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
   const watercolorTexture = makeWatercolorTexture();
   const pastureTexture = makePastureTexture();
   const foliageTexture = makeFoliageTexture();
+  foliageTexture.anisotropy = MAX_ANISO;
   const cobbleTexture = makeCobbleTexture();
   const rockTexture = makeRockTexture();
   const lakeTexture = makeLakeWaterTexture();
   const houseWallMaterials = new Map();
   const houseRoofMaterials = new Map();
+  const treeFoliageMaterials = new Map();
   const houseWindowMaterial = new THREE.MeshStandardMaterial({ color: 0xffd294, emissive: 0xffbd6d, emissiveIntensity: 1.1, roughness: 0.35 });
   const grassMat = new THREE.MeshStandardMaterial({ color: 0xffffff, map: pastureTexture, roughness: 1, flatShading: true });
   const grassDark = mat(0x304a4e);
@@ -289,7 +294,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     for (let i = 0; i < 85; i += 1) { ctx.beginPath(); ctx.arc((i * 59) % 192, (i * 97) % 192, 1 + i % 2, 0, Math.PI * 2); ctx.fill(); }
     ctx.globalAlpha = 1;
     const texture = new THREE.CanvasTexture(c); texture.colorSpace = THREE.SRGBColorSpace;
-    texture.wrapS = texture.wrapT = THREE.RepeatWrapping; texture.repeat.set(4.5, 4.5); return texture;
+    texture.wrapS = texture.wrapT = THREE.RepeatWrapping; texture.repeat.set(4.5, 4.5); texture.anisotropy = MAX_ANISO; return texture;
   }
 
   function makeFoliageTexture() {
@@ -326,6 +331,11 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
         ctx.beginPath(); ctx.moveTo(x + 3, y + h - 3); ctx.lineTo(x + w - 5, y + h - 3); ctx.stroke();
       }
     }
+    for (let i = 0; i < 520; i += 1) {
+      const x = (i * 67) % 256; const y = (i * 101) % 256;
+      ctx.globalAlpha = 0.05 + (i % 3) * 0.03; ctx.fillStyle = i % 2 ? '#f2e7d2' : '#4e5a60';
+      ctx.beginPath(); ctx.arc(x, y, 0.7 + (i % 3) * 0.4, 0, Math.PI * 2); ctx.fill();
+    }
     ctx.globalAlpha = 1;
     const texture = new THREE.CanvasTexture(c); texture.colorSpace = THREE.SRGBColorSpace;
     texture.wrapS = texture.wrapT = THREE.RepeatWrapping; texture.repeat.set(1.6, 1.6); return texture;
@@ -360,6 +370,18 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
         ctx.beginPath(); ctx.moveTo(px - spread, py); ctx.quadraticCurveTo(px, py - height * 0.65, px + spread * 0.2, py - height); ctx.stroke();
       }, x, y, spread + 1, height + 1);
     }
+    const cloverColors = ['#7fae8a', '#a9b57f', '#8aa87e', '#c0b98a'];
+    for (let i = 0; i < 260; i += 1) {
+      const x = hash(i * 29.3 + 21) * size; const y = hash(i * 37.7 + 22) * size;
+      const rx = 4 + hash(i * 3.9) * 10; const ry = rx * (0.55 + hash(i * 5.1) * 0.4);
+      ctx.globalAlpha = 0.10 + hash(i * 4.7) * 0.12; ctx.fillStyle = cloverColors[i % cloverColors.length];
+      wrappedPaint((px, py) => { ctx.beginPath(); ctx.ellipse(px, py, rx, ry, hash(i * 6.3) * Math.PI, 0, Math.PI * 2); ctx.fill(); }, x, y, rx, ry);
+    }
+    ctx.globalAlpha = 0.10; ctx.fillStyle = '#7a6a4f';
+    for (let i = 0; i < 90; i += 1) {
+      const x = hash(i * 43.1 + 31) * size; const y = hash(i * 47.9 + 32) * size;
+      wrappedPaint((px, py) => { ctx.beginPath(); ctx.ellipse(px, py, 2 + hash(i * 2.2) * 4, 1.2 + hash(i * 3.3) * 2, hash(i * 4.4) * Math.PI, 0, Math.PI * 2); ctx.fill(); }, x, y, 7, 5);
+    }
     ctx.globalAlpha = 0.25; ctx.fillStyle = '#f1d69b';
     for (let i = 0; i < 150; i += 1) {
       const x = hash(i * 23.1 + 9) * size; const y = hash(i * 41.3 + 6) * size;
@@ -367,7 +389,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     }
     ctx.globalAlpha = 1;
     const texture = new THREE.CanvasTexture(c); texture.colorSpace = THREE.SRGBColorSpace;
-    texture.wrapS = texture.wrapT = THREE.RepeatWrapping; texture.repeat.set(1, 1); texture.anisotropy = 4; return texture;
+    texture.wrapS = texture.wrapT = THREE.RepeatWrapping; texture.repeat.set(1, 1); texture.anisotropy = MAX_ANISO; return texture;
   }
 
   function makeRockTexture() {
@@ -379,6 +401,16 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
       ctx.globalAlpha = 0.12 + (i % 4) * 0.035; ctx.fillStyle = facets[i % facets.length];
       ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + 12 + (i % 11), y - 4 + (i % 7)); ctx.lineTo(x + 7 + (i % 8), y + 9 + (i % 9)); ctx.closePath(); ctx.fill();
     }
+    ctx.globalAlpha = 0.16; ctx.strokeStyle = '#33414d'; ctx.lineWidth = 1;
+    for (let i = 0; i < 42; i += 1) {
+      const x = (i * 83) % 256; const y = (i * 59) % 256;
+      ctx.beginPath(); ctx.moveTo(x, y);
+      ctx.lineTo(x + 14 + (i % 7) * 3, y + 4 - (i % 5));
+      ctx.lineTo(x + 24 + (i % 9) * 2, y + 12 + (i % 4) * 3);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 0.10; ctx.fillStyle = '#e8e4cf';
+    for (let i = 0; i < 160; i += 1) { ctx.beginPath(); ctx.arc((i * 71) % 256, (i * 43) % 256, 0.8 + (i % 3) * 0.5, 0, Math.PI * 2); ctx.fill(); }
     ctx.globalAlpha = 1;
     const texture = new THREE.CanvasTexture(c); texture.colorSpace = THREE.SRGBColorSpace;
     texture.wrapS = texture.wrapT = THREE.RepeatWrapping; return texture;
@@ -397,9 +429,14 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
       const x = (i * 67) % 256; const y = (i * 97) % 256;
       ctx.beginPath(); ctx.moveTo(x, y); ctx.quadraticCurveTo(x + 8, y - 2, x + 15, y); ctx.stroke();
     }
+    ctx.globalAlpha = 0.22; ctx.fillStyle = '#eef6da';
+    for (let i = 0; i < 130; i += 1) {
+      const x = (i * 79) % 256; const y = (i * 113) % 256;
+      ctx.beginPath(); ctx.ellipse(x, y, 1.6 + (i % 3) * 0.9, 0.6 + (i % 2) * 0.4, (i % 5) * 0.4, 0, Math.PI * 2); ctx.fill();
+    }
     ctx.globalAlpha = 1;
     const texture = new THREE.CanvasTexture(c); texture.colorSpace = THREE.SRGBColorSpace;
-    texture.wrapS = texture.wrapT = THREE.RepeatWrapping; texture.repeat.set(1, 1); texture.anisotropy = 4; return texture;
+    texture.wrapS = texture.wrapT = THREE.RepeatWrapping; texture.repeat.set(1, 1); texture.anisotropy = MAX_ANISO; return texture;
   }
 
   function makeGrassGeometry() {
@@ -414,7 +451,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
 
   const grassShader = new THREE.ShaderMaterial({
     uniforms: { time: { value: 0 }, daylight: { value: 0.5 }, playerPosition: { value: new THREE.Vector3() }, playerMovement: { value: new THREE.Vector2() } },
-    vertexShader: `uniform float time; uniform vec3 playerPosition; uniform vec2 playerMovement; varying float vShade; void main() { vec4 world = instanceMatrix * vec4(position, 1.0); vec3 worldPos = (modelMatrix * world).xyz; float d = distance(worldPos.xz, playerPosition.xz); float breeze = sin(time * 1.7 + worldPos.x * 0.42 + worldPos.z * 0.31) * 0.075; float response = max(0.0, 1.0 - d / 2.5); float push = response * 0.55; world.x += (breeze + push * playerMovement.x) * position.y; world.z += (breeze * 0.45 + push * playerMovement.y) * position.y; vShade = 0.88 + 0.12 * sin(worldPos.x * 0.7 + worldPos.z * 0.35); gl_Position = projectionMatrix * modelViewMatrix * world; }`,
+    vertexShader: `uniform float time; uniform vec3 playerPosition; uniform vec2 playerMovement; varying float vShade; void main() { vec4 world = instanceMatrix * vec4(position, 1.0); vec3 worldPos = (modelMatrix * world).xyz; float d = distance(worldPos.xz, playerPosition.xz); float gust = 0.75 + 0.45 * sin(time * 0.45 + worldPos.x * 0.05 - worldPos.z * 0.03); float breeze = (sin(time * 1.7 + worldPos.x * 0.42 + worldPos.z * 0.31) * 0.7 + sin(time * 2.9 + worldPos.z * 0.6) * 0.3) * 0.075 * gust; float response = max(0.0, 1.0 - d / 2.5); float push = response * 0.55; world.x += (breeze + push * playerMovement.x) * position.y; world.z += (breeze * 0.45 + push * playerMovement.y) * position.y; vShade = 0.88 + 0.12 * sin(worldPos.x * 0.7 + worldPos.z * 0.35); gl_Position = projectionMatrix * modelViewMatrix * world; }`,
     fragmentShader: `uniform float daylight; varying float vShade; void main() { vec3 night = vec3(0.065, 0.105, 0.105); vec3 day = vec3(0.42, 0.55, 0.29); vec3 base = mix(night, day, 0.12 + 0.88 * daylight); gl_FragColor = vec4(base * vShade, 1.0); }`, side: THREE.DoubleSide
   });
 
@@ -584,7 +621,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
   function makeCobbleMaterial(width, depth) {
     const map = cobbleTexture.clone();
     map.repeat.set(width / 4.4, depth / 4.4);
-    map.anisotropy = Math.min(renderer.capabilities.getMaxAnisotropy(), 4);
+    map.anisotropy = MAX_ANISO;
     map.needsUpdate = true;
     return new THREE.MeshStandardMaterial({ color: 0xffffff, map, roughness: 1, flatShading: true });
   }
@@ -770,7 +807,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     roadGeometry.computeVertexNormals();
     const roadTexture = cobbleTexture.clone();
     roadTexture.repeat.set(1, 1);
-    roadTexture.anisotropy = Math.min(renderer.capabilities.getMaxAnisotropy(), 4);
+    roadTexture.anisotropy = MAX_ANISO;
     roadTexture.needsUpdate = true;
     addMesh(roadGeometry, new THREE.MeshStandardMaterial({ color: 0xffffff, map: roadTexture, roughness: 1, flatShading: true }), world, false);
   }
@@ -870,7 +907,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     if (!houseWallMaterials.has(wallKey)) houseWallMaterials.set(wallKey, new THREE.MeshStandardMaterial({ color: wallColor, map: foliageTexture, roughness: 1, flatShading: true }));
     const roofKey = Number(roofColor).toString(16);
     if (!houseRoofMaterials.has(roofKey)) {
-      const roofTexture = watercolorTexture.clone(); roofTexture.repeat.set(1.15, 1.15); roofTexture.needsUpdate = true;
+      const roofTexture = watercolorTexture.clone(); roofTexture.repeat.set(1.15, 1.15); roofTexture.anisotropy = MAX_ANISO; roofTexture.needsUpdate = true;
       houseRoofMaterials.set(roofKey, new THREE.MeshStandardMaterial({ color: roofColor, map: roofTexture, roughness: 1, flatShading: true }));
     }
     const wallMat = houseWallMaterials.get(wallKey);
@@ -1071,7 +1108,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     releaseMovement(); currentSpeed = 0;
     homeMode = true; homeInterior.visible = true; mineInteriorLayer.visible = false; world.visible = false;
     player.removeFromParent(); scene.add(player);
-    if (!restoring) { player.position.set(homeDoor.x, 0, 111.45); player.rotation.y = Math.PI; }
+    if (!restoring) { player.position.set(homeDoor.x, 0, 111.45); playerYaw = Math.PI; player.rotation.y = Math.PI; }
     currentActionPrompt = ''; updateActionPrompt();
     onStatus('Entraste en tu casa. Puedes recorrerla y mejorarla hablando con Lina.');
     return true;
@@ -1082,7 +1119,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     homeMode = false; homeInterior.visible = false; world.visible = true;
     player.removeFromParent(); world.add(player);
     player.position.set(homeDoor.x, getMountainHeightAt(homeDoor.x, homeDoor.z) + 0.02, homeDoor.z + 1.3);
-    player.rotation.y = 0; currentActionPrompt = ''; updateActionPrompt();
+    playerYaw = 0; player.rotation.y = 0; currentActionPrompt = ''; updateActionPrompt();
     onStatus('Saliste de casa al sendero del sur.');
     return true;
   }
@@ -1431,11 +1468,16 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
         if (canGo(nextX, nextZ)) villager.person.position.set(nextX, getMountainHeightAt(nextX, nextZ), nextZ);
         else if (canGo(nextX, villager.person.position.z)) villager.person.position.set(nextX, getMountainHeightAt(nextX, villager.person.position.z), villager.person.position.z);
         else if (canGo(villager.person.position.x, nextZ)) villager.person.position.set(villager.person.position.x, getMountainHeightAt(villager.person.position.x, nextZ), nextZ);
-        villager.person.rotation.y = Math.atan2(dx, dz);
-        const stride = reduceMotion ? 0 : Math.sin(worldTimeSeconds * 9 + index * 1.7) * 0.34;
+        villager.person.rotation.y = dampAngle(villager.person.rotation.y, Math.atan2(dx, dz), 10, dt);
+        const stride = reduceMotion ? 0 : Math.sin(worldTimeSeconds * (7 + speed * 0.9) + index * 1.7) * 0.34 * Math.min(1, 0.45 + speed * 0.16);
         villager.armGroups.forEach(({ arm, side }) => { arm.rotation.x = stride * side * 0.7; });
         villager.legGroups.forEach(({ leg, side }) => { leg.rotation.x = -stride * side * 0.62; });
+        villager.person.children[0].position.y = 0.62 + (reduceMotion ? 0 : Math.abs(stride) * 0.07);
         }
+      }
+      if (distance <= 0.35) {
+        villager.armGroups.forEach(({ arm }) => { arm.rotation.x *= 0.82; });
+        villager.legGroups.forEach(({ leg }) => { leg.rotation.x *= 0.82; });
       }
       villager.collider.x = villager.person.position.x;
       villager.collider.z = villager.person.position.z;
@@ -1605,7 +1647,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
       const dx = b[0] - a[0]; const dz = b[1] - a[1];
       villager.person.position.set(a[0] + dx * t, 0, a[1] + dz * t);
       villager.collider.x = villager.person.position.x; villager.collider.z = villager.person.position.z;
-      villager.person.rotation.y = Math.atan2(dx, dz);
+      villager.person.rotation.y = dampAngle(villager.person.rotation.y, Math.atan2(dx, dz), 8, dt);
       const stride = reduceMotion || villager.speed < villager.baseSpeed * 0.25 ? 0 : Math.sin(villager.distance * 4.1 + villager.phase) * 0.42;
       villager.person.children[0].position.y = 0.62 + Math.abs(stride) * 0.06;
       villager.armGroups.forEach(({ arm, side }) => { arm.rotation.x = stride * side * 0.7; arm.rotation.z = side * -0.08; });
@@ -1921,7 +1963,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
         snow.position.set(0, tier.y + tier.height * 0.34, 0.08); snow.rotation.y = phase + 0.18;
       }
     });
-    trees.push({ tree, phase: phase + x * 0.02, baseX: 0, baseZ: 0 });
+    trees.push({ tree, phase: phase + x * 0.02, baseX: 0, baseZ: 0, windScale: 0.45 });
   }
 
   function makeCaveEntrance(cave) {
@@ -2038,7 +2080,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     const texture = watercolorTexture.clone();
     texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
     texture.repeat.set(1, 1);
-    texture.anisotropy = Math.min(renderer.capabilities.getMaxAnisotropy(), 4);
+    texture.anisotropy = MAX_ANISO;
     texture.needsUpdate = true;
     const terrain = addMesh(geometry, new THREE.MeshStandardMaterial({ color: 0xffffff, map: texture, vertexColors: true, roughness: 1, flatShading: true }), world);
     terrain.name = 'climbable-mountain-landscape';
@@ -2289,11 +2331,11 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
         const fromCenter = Math.hypot(nextX - animal.mountain.x, nextZ - animal.mountain.z);
         const ground = getMountainHeightAt(nextX, nextZ);
         if (fromCenter < animal.mountain.hillRadius * 0.91 && ground > 0.25) animal.group.position.set(nextX, ground, nextZ);
-        animal.group.rotation.y = Math.atan2(stepX, stepZ);
+        animal.group.rotation.y = dampAngle(animal.group.rotation.y, Math.atan2(stepX, stepZ), alert ? 10 : 6, dt);
       }
       animal.mapFeature.x = animal.group.position.x;
       animal.mapFeature.z = animal.group.position.z;
-      const gait = reduceMotion ? 0 : Math.sin(now * 0.012 + animal.phase) * (alert ? 0.48 : 0.24);
+      const gait = reduceMotion ? 0 : Math.sin(now * (alert ? 0.011 : 0.007) + animal.phase * 3) * (alert ? 0.48 : 0.24);
       animal.body.position.y = 0.61 + (reduceMotion ? 0 : Math.abs(gait) * 0.055);
       animal.head.rotation.x = reduceMotion ? 0 : Math.sin(now * 0.002 + animal.phase) * 0.035;
       animal.tail.rotation.z = reduceMotion ? 0 : Math.sin(now * 0.009 + animal.phase) * 0.2;
@@ -2315,7 +2357,10 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     const trunk = addMesh(new THREE.CylinderGeometry(0.18, 0.26, 1.55, 7), mat(0x625b58), tree); trunk.position.y = 0.77; addTreeOutline(trunk);
     const branch = addMesh(new THREE.CylinderGeometry(0.075, 0.11, 1.05, 6), mat(0x55565a), tree); branch.position.set(0.24, 1.42, 0); branch.rotation.z = -0.72; addTreeOutline(branch);
     const branchTwo = addMesh(new THREE.CylinderGeometry(0.06, 0.09, 0.82, 6), mat(0x55565a), tree); branchTwo.position.set(-0.25, 1.58, 0.06); branchTwo.rotation.z = 0.67; addTreeOutline(branchTwo);
-    const foliageMat = color => new THREE.MeshStandardMaterial({ color, map: foliageTexture, roughness: 1 });
+    const foliageMat = color => {
+      if (!treeFoliageMaterials.has(color)) treeFoliageMaterials.set(color, new THREE.MeshStandardMaterial({ color, map: foliageTexture, roughness: 1 }));
+      return treeFoliageMaterials.get(color);
+    };
     const lobe = (color, radius, pos, shape) => {
       const leaf = addMesh(new THREE.SphereGeometry(radius, 14, 10), foliageMat(color), tree);
       leaf.position.set(...pos); leaf.scale.set(...shape); addTreeOutline(leaf); return leaf;
@@ -2325,7 +2370,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     lobe(0x5d7d7b, 0.70, [0.63, 2.17, 0.05], [1.1, 0.9, 1.0]);
     lobe(0x9a9b82, 0.74, [-0.25, 2.72, 0], [1.12, 0.84, 0.95]);
     lobe(0x778a87, 0.57, [0.46, 2.65, -0.13], [1.0, 0.9, 1.0]);
-    trees.push({ tree, phase: (x * 0.37 + z * 0.19) % (Math.PI * 2), baseX: tree.rotation.x, baseZ: tree.rotation.z }); return tree;
+    trees.push({ tree, phase: (x * 0.37 + z * 0.19) % (Math.PI * 2), baseX: tree.rotation.x, baseZ: tree.rotation.z, windScale: 1 }); return tree;
   }
 
   function addTreeOutline(mesh, opacity = 0.12, shellScale = 1.025) {
@@ -2449,6 +2494,13 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     camera.updateProjectionMatrix();
   }
 
+  function dampAngle(current, target, lambda, dt) {
+    let delta = (target - current) % (Math.PI * 2);
+    if (delta > Math.PI) delta -= Math.PI * 2;
+    if (delta < -Math.PI) delta += Math.PI * 2;
+    return current + delta * (1 - Math.exp(-lambda * dt));
+  }
+
   function directionVector() {
     const horizontal = (held.right ? 1 : 0) - (held.left ? 1 : 0) + analogMove.x;
     const vertical = (held.down ? 1 : 0) - (held.up ? 1 : 0) + analogMove.y;
@@ -2491,7 +2543,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
       const step = directionVector().normalize();
       if (step.lengthSq()) {
         movePlayerBy(step.x * 0.32, step.z * 0.32);
-        player.rotation.y = Math.atan2(step.x, step.z);
+        playerYaw = Math.atan2(step.x, step.z); player.rotation.y = playerYaw;
       }
     }
   }
@@ -2632,7 +2684,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
       type = nearExit ? 'mine-exit' : 'mine-dig';
     } else if (!activeLake) {
       const target = nearestInteractive();
-      if (target && target.distance <= 3.1) {
+      if (target && target.distance <= 2.8) {
         if (target.type === 'key') { type = 'key'; label = 'Tomar llave'; aria = 'Recoger llave'; }
         else if (target.type === 'chest') { type = 'chest'; label = 'Abrir cofre'; aria = 'Abrir el cofre'; }
         else if (target.type === 'cave') { type = 'cave'; label = 'Cueva'; aria = 'Examinar la cueva'; }
@@ -2860,7 +2912,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
       point.y - 2.12,
       point.z + tangent.x * mineLateral
     );
-    player.rotation.y = Math.atan2(tangent.x, tangent.z);
+    playerYaw = Math.atan2(tangent.x, tangent.z); player.rotation.y = playerYaw;
   }
 
   function enterMine(site, progress = 0.75, lateral = 0, silent = false) {
@@ -2915,7 +2967,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     player.removeFromParent();
     world.add(player);
     player.position.copy(landing);
-    player.rotation.y = Math.atan2(tangent.x, tangent.z) + Math.PI;
+    playerYaw = Math.atan2(tangent.x, tangent.z) + Math.PI; player.rotation.y = playerYaw;
     scene.background.copy(originalBackground);
     scene.fog.color.copy(originalFogColor);
     scene.fog.near = originalFogNear;
@@ -2949,7 +3001,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     const boundedProgress = Math.min(nextProgress, tunnel.length);
     if (nextProgress > tunnel.length && forward > 0) onStatus('La galería termina aquí. Regresa siguiendo el túnel hacia el hoyo de entrada.');
     placePlayerInMine(boundedProgress, mineLateral + across);
-    if (Math.abs(forward) + Math.abs(across) > 0.01) player.rotation.y = Math.atan2(dx, dz);
+    if (Math.abs(forward) + Math.abs(across) > 0.01) { playerYaw = Math.atan2(dx, dz); player.rotation.y = playerYaw; }
   }
 
   function mineTunnelWall() {
@@ -3219,13 +3271,13 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
         const count = keysFound.filter(Boolean).length;
         onSound('key'); onProgress(count);
         const keyInfo = KEY_POWERS[target.index];
-        onStatus(`${keyInfo.name}: ${keyInfo.power} ${FOLLOWER_NAMES[target.index]} decidió acompañarte.`);
+        onStatus(`${keyInfo.name}: ${keyInfo.power} ${FOLLOWER_NAMES[target.index]} decidió acompañarte.${count === 3 ? ' ¡El cofre ha aparecido en la plaza!' : ''}`);
         notifyEconomy();
         if (count === 3) {
           const chest = markers.find(marker => marker.kind === 'chest');
           if (chest) { chest.group.visible = true; chest.group.scale.setScalar(0.08); chest.collider.active = true; chestAppearedAt = performance.now(); }
-          onSound('chest-ready'); onStatus('¡Encontraste las tres llaves! El cofre ha aparecido.');
-        } else onStatus(`¡Encontraste una llave! Quedan ${3 - count}.`);
+          onSound('chest-ready');
+        }
         updateActionPrompt(); return true;
       }
       if (target.type === 'chest') {
@@ -3285,7 +3337,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     if (!target) { onStatus('No hay un animal cerca para atacar.'); return false; }
     attackCooldown = now + 680;
     target.health = Math.max(0, (Number(target.health) || 3) - (weaponTier >= 2 ? 2 : 1));
-    player.rotation.y = Math.atan2(target.group.position.x - player.position.x, target.group.position.z - player.position.z);
+    playerYaw = Math.atan2(target.group.position.x - player.position.x, target.group.position.z - player.position.z); player.rotation.y = playerYaw;
     onSound('dig');
     if (target.health <= 0) {
       target.defeated = true; target.group.visible = false;
@@ -3620,7 +3672,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     const groundY = savedHomeMode ? 0 : getMountainHeightAt(x, z);
     if (savedHomeMode ? !insideHomeBounds : !savedMineMode && isPositionBlocked(x, z, groundY)) return false;
 
-    player.position.set(x, groundY, z); player.rotation.y = rotation; releaseMovement();
+    player.position.set(x, groundY, z); playerYaw = rotation; player.rotation.y = rotation; releaseMovement();
     coins = Math.max(0, Math.min(999999, Math.floor(Number.isFinite(Number(state.coins)) ? Number(state.coins) : 0)));
     toolTier = Math.max(0, Math.min(tools.length, Math.floor(Number.isFinite(Number(state.toolTier)) ? Number(state.toolTier) : 0)));
     backpackOwned = Boolean(state.backpackOwned);
@@ -3882,8 +3934,10 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     currentSpeed = THREE.MathUtils.damp(currentSpeed, targetSpeed, moving ? 7.5 : 10, dt);
     if (moving && !won) {
       movePlayerBy(direction.x * currentSpeed * dt * movementStrength, direction.z * currentSpeed * dt * movementStrength);
-      player.rotation.y = Math.atan2(direction.x, direction.z);
+      playerYaw = dampAngle(playerYaw, Math.atan2(direction.x, direction.z), 14, dt);
+      player.rotation.y = playerYaw;
       walkBlend = Math.min(1, walkBlend + dt * 7);
+      walkPhase += currentSpeed * dt * movementStrength * (activeLake ? 1.15 : 2.35);
     } else walkBlend = Math.max(0, walkBlend - dt * 7);
     updateWaterMode(now);
     if (now >= nextPromptAt) { updateActionPrompt(); nextPromptAt = now + 360; }
@@ -3920,17 +3974,20 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     diveBlend = reduceMotion ? diveTarget : THREE.MathUtils.damp(diveBlend, diveTarget, 8, dt);
     if (playerVisual) {
       const motion = reduceMotion ? 0 : 1;
-      const stride = walkBlend * Math.sin(now * (running ? 0.027 : 0.018)) * motion;
+      const stride = walkBlend * Math.sin(walkPhase * (activeLake ? 1.6 : 1)) * motion;
+      const lean = (running && !activeLake ? 0.16 : activeLake ? 0.08 : 0.1) * walkBlend * motion;
+      const swimStroke = activeLake ? Math.sin(walkPhase * 1.6) * 0.05 * motion : 0;
+      const airStretch = jumpElapsed < JUMP_DURATION ? Math.sin(Math.PI * Math.min(1, jumpElapsed / JUMP_DURATION)) : 0;
       const swimBob = activeLake ? Math.sin(now * 0.0032) * 0.05 * motion : 0;
-      playerVisual.position.y = visualBaseY + jumpHeight + Math.sin(now * 0.0025) * 0.025 * motion + Math.abs(stride) * 0.2 + swimBob - 0.4 * swimBlend - 2.05 * diveBlend;
-      playerVisual.rotation.z = -direction.x * walkBlend * 0.15 * motion + Math.sin(now * 0.0018) * 0.012 * motion;
-      playerVisual.rotation.x = (direction.z * walkBlend * 0.1 + swimBlend * walkBlend * 0.12) * motion;
-      playerVisual.scale.set(visualBaseScale.x * (1 + Math.abs(stride) * 0.025), visualBaseScale.y * (1 - Math.abs(stride) * 0.035), visualBaseScale.z * (1 + Math.abs(stride) * 0.025));
+      playerVisual.position.y = visualBaseY + jumpHeight + Math.sin(now * 0.0025) * 0.025 * motion + Math.abs(stride) * 0.2 + swimBob + swimStroke - 0.4 * swimBlend - 2.05 * diveBlend;
+      playerVisual.rotation.z = -direction.x * lean + Math.sin(now * 0.0018) * 0.012 * motion;
+      playerVisual.rotation.x = direction.z * lean + swimBlend * walkBlend * 0.12 * motion + swimStroke * 0.6;
+      playerVisual.scale.set(visualBaseScale.x * (1 + Math.abs(stride) * 0.025 - airStretch * 0.02), visualBaseScale.y * (1 - Math.abs(stride) * 0.035 + airStretch * 0.05), visualBaseScale.z * (1 + Math.abs(stride) * 0.025 - airStretch * 0.02));
     }
-    trees.forEach(({ tree, phase, baseX, baseZ }) => {
-      const breeze = reduceMotion ? 0 : Math.sin(now * 0.00125 + phase) * 0.024;
+    trees.forEach(({ tree, phase, baseX, baseZ, windScale = 1 }) => {
+      const breeze = reduceMotion ? 0 : Math.sin(now * 0.00125 + phase) * 0.024 * windScale;
       tree.rotation.z = baseZ + breeze;
-      tree.rotation.x = baseX + (reduceMotion ? 0 : Math.sin(now * 0.00105 + phase * 1.7) * 0.016);
+      tree.rotation.x = baseX + (reduceMotion ? 0 : Math.sin(now * 0.00105 + phase * 1.7) * 0.016 * windScale);
     });
     if (now >= nextLampSelectionAt) {
       activeLampLights = new Set(lanterns
@@ -4004,6 +4061,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     flowers.forEach(({ flower, head, phase }) => {
       const sway = reduceMotion ? 0 : Math.sin(now * 0.0017 + phase) * 0.07;
       flower.rotation.z = sway * 0.35;
+      flower.rotation.x = sway * 0.2;
       head.rotation.z = -sway;
     });
     markers.forEach((m, i) => {
@@ -4019,10 +4077,13 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
       }
     });
     // Cámara isométrica que acompaña suavemente, sin marear en móvil.
-    const focusX = player.position.x;
-    const focusZ = player.position.z;
+    const cameraLead = moving ? Math.min(1.6, currentSpeed * 0.22) * walkBlend : 0;
+    const focusX = player.position.x + direction.x * cameraLead;
+    const focusZ = player.position.z + direction.z * cameraLead;
     const divingView = Boolean(activeLake && diving);
     waterMat.opacity = divingView ? 0.42 : 0.86;
+    if (!reduceMotion) lakeTexture.offset.set((now * 0.000008) % 1, (now * 0.000005) % 1);
+    waterMat.emissiveIntensity = divingView ? 0.26 : 0.18 + (reduceMotion ? 0 : Math.sin(now * 0.0012) * 0.03);
     const targetCameraHeight = player.position.y + cameraHeight + (running && !mineMode ? 1.05 : 0) - (divingView ? 0.9 : 0);
     const cameraTarget = cameraTargetScratch.set(focusX, player.position.y + (mineMode ? 0.3 : 0), focusZ);
     const desired = desiredCameraScratch;
