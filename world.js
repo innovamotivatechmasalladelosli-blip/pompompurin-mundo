@@ -1499,7 +1499,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
         discoveredSettlements.push(place.id);
         changed = true;
         onStatus(`Descubriste ${place.name}. Ahora aparecerá en tu mapa.`);
-        onSound('key');
+        onSound('discover');
       }
     });
     if (changed) notifyEconomy();
@@ -2308,7 +2308,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
       const distance = Math.hypot(dx, dz);
       const onSameSlope = Math.abs(player.position.y - animal.group.position.y) < 3.2;
       const alert = distance < 9 && onSameSlope;
-      if (alert && !animal.warned) { animal.warned = true; onStatus(`${animal.name} te ha visto. ¡Aléjate o salta!`); }
+      if (alert && !animal.warned) { animal.warned = true; onSound('wolf-alert'); onStatus(`${animal.name} te ha visto. ¡Aléjate o salta!`); }
       if (!alert && distance > 11) animal.warned = false;
       let targetX; let targetZ;
       if (alert) {
@@ -3025,7 +3025,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
       if (site.stoneYield >= 4) site.phase = 'depleted';
       const oreText = givesOre ? ` y ${mineralNames[mineral]}` : '';
       onStatus(`Piedra ${site.stoneYield}/4${oreText}.`);
-      onSound('key');
+      onSound('pick');
     } else onStatus(`Roca compacta: ${site.hits}/${required}.`);
     if (!site.isMountainMine) updateMiningPatch(site);
     notifyEconomy();
@@ -3068,7 +3068,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
         refreshGroundTileAt(site.x, site.z);
         const mineral = mineralNames[site.veinType] || 'un mineral';
         onStatus(`Se abrió un hueco con galería curva y una veta de ${mineral}. La pala de madera ya permite picar roca; cada dos bloques sale mineral.`);
-        onSound('key');
+        onSound('pick');
       } else {
         onStatus(`Capa de tierra: ${site.hits}/${required}. Sigue excavando este punto.`);
       }
@@ -3334,11 +3334,11 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
       .map(animal => ({ animal, distance: Math.hypot(player.position.x - animal.group.position.x, player.position.z - animal.group.position.z) }))
       .filter(candidate => candidate.distance <= 3.7 && Math.abs(player.position.y - candidate.animal.group.position.y) < 3.5)
       .sort((a, b) => a.distance - b.distance)[0]?.animal;
-    if (!target) { onStatus('No hay un animal cerca para atacar.'); return false; }
+    if (!target) { onSound('attack-swing'); onStatus('No hay un animal cerca para atacar.'); return false; }
     attackCooldown = now + 680;
     target.health = Math.max(0, (Number(target.health) || 3) - (weaponTier >= 2 ? 2 : 1));
     playerYaw = Math.atan2(target.group.position.x - player.position.x, target.group.position.z - player.position.z); player.rotation.y = playerYaw;
-    onSound('dig');
+    onSound('hit');
     if (target.health <= 0) {
       target.defeated = true; target.group.visible = false;
       if (target.mapFeature) target.mapFeature.hidden = true;
@@ -3432,7 +3432,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
         return false;
       }
       inventory.water += 1;
-      onSound('key'); onStatus(`Llenaste una ración de agua en ${activeWaterSource.name}.`); notifyEconomy();
+      onSound('water-fill'); onStatus(`Llenaste una ración de agua en ${activeWaterSource.name}.`); notifyEconomy();
       openWaterSource(activeWaterSource);
       return true;
     }
@@ -3444,7 +3444,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
       }
       coins -= food.price;
       inventory[food.id] += 1;
-      onSound('key'); onStatus(`Compraste ${food.name}. Toca su casilla del inventario para comerla.`); notifyEconomy();
+      onSound('buy'); onStatus(`Compraste ${food.name}. Toca su casilla del inventario para comerla.`); notifyEconomy();
       const vendor = villagers.find(entry => entry.role === 'vendedor-comida');
       if (vendor) openFoodVendor(vendor);
       return true;
@@ -3496,7 +3496,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
       const tool = tools.find(entry => entry.id === actionId.slice(4));
       if (!tool || tool.id !== 'wooden-spade' && toolTier < tool.tier || toolTier >= tool.tier || coins < tool.price) { onStatus('La pala inicial se compra a Don Tacho; los picos de cobre y hierro se forjan con minerales.'); return false; }
       coins -= tool.price; toolTier = tool.tier;
-      onSound('key'); onStatus(`Compraste ${tool.name}.`); notifyEconomy();
+      onSound('buy'); onStatus(`Compraste ${tool.name}.`); notifyEconomy();
       const merchant = villagers.find(v => v.role === 'comerciante'); if (merchant) openMerchant(merchant);
       return true;
     }
@@ -3531,7 +3531,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     if (!food || inventory[food.id] <= 0) { onStatus('No tienes esa comida en la mochila.'); return false; }
     inventory[food.id] -= 1;
     onFoodEaten({ id: food.id, name: food.name, hunger: food.hunger, health: food.health });
-    onSound('key'); onStatus(`Comiste ${food.name}: +${food.hunger} de hambre${food.health ? ` y +${food.health} de vida` : ''}.`);
+    onSound('eat'); onStatus(`Comiste ${food.name}: +${food.hunger} de hambre${food.health ? ` y +${food.health} de vida` : ''}.`);
     notifyEconomy();
     return true;
   }
@@ -3540,7 +3540,7 @@ export function initWorld({ onStatus = () => {}, onProgress = () => {}, onWin = 
     if (inventory.water <= 0) { onStatus('No llevas agua. Busca una fuente, manantial o pozo para llenar la cantimplora.'); return false; }
     inventory.water -= 1;
     onWaterDrunk({ amount: 42, name: 'agua de manantial' });
-    onSound('key'); onStatus('Bebiste agua fresca: recuperaste sed.'); notifyEconomy();
+    onSound('drink'); onStatus('Bebiste agua fresca: recuperaste sed.'); notifyEconomy();
     return true;
   }
 

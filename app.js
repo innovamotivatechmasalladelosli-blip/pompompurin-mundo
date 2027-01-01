@@ -130,6 +130,13 @@ const soundKit = createSoundKit({
   }
 });
 
+function feedbackForStatus(message = '') {
+  const text = String(message);
+  if (/te lastimó|se agotó|no puedes|no tienes|está llena|necesitas|consigue|faltan|no hay un animal|primero compra|no llevas agua|no tienes esa comida|ya se agotó|ya llevas suficiente|no se pudo|no es válida/i.test(text)) return 'error';
+  if (/Derrotaste|Misión completada|Compraste|fabricó|forjó|armó|lista:|encendido|Aceptaste|Encontraste|ganaste|Recogiste|Llenaste|Bebiste|Comiste|Descubriste|Escuchaste el rumor|ha aparecido|se abre/i.test(text)) return 'success';
+  return '';
+}
+
 function showStatus(message, temporary = true) {
   if (!message) return;
   status.textContent = message;
@@ -520,6 +527,7 @@ function showIntroBriefly() {
 function resetJoystick(releaseCapture = true) {
   const pointerId = joystickPointerId;
   joystickPointerId = null;
+  joystickEdge = 0;
   joystick?.classList.remove('is-active');
   joystickThumb?.style.setProperty('--stick-x', '0px');
   joystickThumb?.style.setProperty('--stick-y', '0px');
@@ -580,6 +588,8 @@ function stopMoving(button) {
   else release();
 }
 
+let joystickEdge = 0;
+
 function updateJoystick(event) {
   if (!joystick || !world?.setMovementVector) return;
   const rect = joystick.getBoundingClientRect();
@@ -596,7 +606,15 @@ function updateJoystick(event) {
   }
   let x = dx / maxTravel;
   let y = dy / maxTravel;
-  if (Math.hypot(x, y) < 0.16) x = y = 0;
+  const magnitude = Math.hypot(x, y);
+  if (magnitude < 0.16) x = y = 0;
+  const edge = magnitude > 0.92 ? 1 : magnitude > 0.55 ? 2 : 0;
+  if (edge !== joystickEdge) {
+    joystickEdge = edge;
+    if (edge === 1) soundKit.play('ui');
+    else if (edge === 2) soundKit.play('step');
+    else soundKit.play('ui');
+  }
   joystickThumb.style.setProperty('--stick-x', `${dx}px`);
   joystickThumb.style.setProperty('--stick-y', `${dy}px`);
   world.setMovementVector(x, y);
@@ -634,6 +652,7 @@ function closeVictory() {
 function openDeath() {
   if (deathState) return;
   deathState = true;
+  soundKit.play('death');
   stopAllMovement();
   world?.setInputPaused?.(true);
   if (socialPanel) socialPanel.hidden = true;
@@ -651,6 +670,7 @@ function applyDamage(amount, source = 'Un animal') {
   if (deathState) return;
   const damage = Math.max(0, Number(amount) || 0);
   if (!damage) return;
+  soundKit.play('hurt');
   needs.health = Math.max(0, Math.min(100, needs.health - damage));
   renderNeeds();
   showStatus(`${source} te lastimó: −${Math.round(damage)} de vida.`, true);
@@ -685,7 +705,11 @@ function bootWorld() {
   status.textContent = 'Preparando la aldea…';
   try {
     world = initWorld({
-      onStatus: message => showStatus(message),
+      onStatus: message => {
+        showStatus(message);
+        const feedback = feedbackForStatus(message);
+        if (feedback && !/te lastimó/i.test(String(message))) soundKit.play(feedback);
+      },
       onProgress: value => { setProgress(value); if (world && !applyingSnapshot) saveLocally(); },
       onWin: () => { openVictory(); saveLocally(); },
       onSound: name => soundKit.play(name),
